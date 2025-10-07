@@ -1,0 +1,14 @@
+# pyright: basic
+
+import pandas as pd
+from IPython.display import display
+
+
+def inspect_df(df: pd.DataFrame):
+    """Inspect a DataFrame and print its shape, columns, dtypes, missing values, memory usage, and head."""
+    print(f"DataFrame shape: {df.shape}", end="\n\n")
+    print(f"DataFrame columns: {df.columns.tolist()}", end="\n\n")
+    print(f"DataFrame dtypes:\n{df.dtypes}", end="\n\n")
+    print(f"DataFrame missing values:\n{df.isnull().sum()}", end="\n\n")
+    print(f"DataFrame memory usage:\n{df.memory_usage(deep=True)}", end="\n\n")
+    display(df.head())
