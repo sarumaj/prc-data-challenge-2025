@@ -4,17 +4,13 @@ A Python project for machine learning with Apache Parquet data.
 
 ## Project Structure
 
-```
+```plain
 prc-data-challenge-2025/
 ├── src/
 │   └── prc_data_challenge/
 │       ├── __init__.py
 │       ├── parquet_utils.py    # Utilities for Parquet file handling
 │       └── ml_utils.py          # Machine learning utilities
-├── tests/
-│   ├── __init__.py
-│   ├── test_init.py
-│   └── test_ml_utils.py
 ├── pyproject.toml               # Project configuration and dependencies
 ├── README.md
 └── LICENSE
@@ -30,35 +26,42 @@ prc-data-challenge-2025/
 ### Installation
 
 1. Clone the repository:
-```bash
-git clone https://github.com/sarumaj/prc-data-challenge-2025.git
-cd prc-data-challenge-2025
-```
+
+    ```bash
+    git clone https://github.com/sarumaj/prc-data-challenge-2025.git
+    cd prc-data-challenge-2025
+    git lfs pull
+    ```
 
 2. Create a virtual environment (recommended):
-```bash
-python -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
-```
+
+    ```bash
+    python -m venv venv
+    source venv/bin/activate  # On Windows: venv\Scripts\activate
+    ```
 
 3. Install the package in development mode:
-```bash
-pip install -e .
-```
+
+    ```bash
+    pip install -e .
+    ```
 
 4. Install development dependencies (optional):
-```bash
-pip install -e ".[dev]"
-```
+
+    ```bash
+    pip install -e ".[dev]"
+    ```
 
 5. For deep learning capabilities (optional):
-```bash
-pip install -e ".[deep-learning]"
-```
+
+    ```bash
+    pip install -e ".[deep-learning]"
+    ```
 
 ## Dependencies
 
 ### Core Dependencies
+
 - **pandas**: Data manipulation and analysis
 - **numpy**: Numerical computing
 - **pyarrow**: Apache Parquet file support
@@ -69,8 +72,7 @@ pip install -e ".[deep-learning]"
 - **seaborn**: Statistical data visualization
 
 ### Development Dependencies (optional)
-- **pytest**: Testing framework
-- **pytest-cov**: Code coverage
+
 - **black**: Code formatter
 - **ruff**: Fast Python linter
 - **mypy**: Static type checker
@@ -106,29 +108,17 @@ model.fit(X_train, y_train)
 importances = get_feature_importance(model, feature_names)
 ```
 
-## Running Tests
-
-```bash
-# Run all tests
-pytest
-
-# Run with coverage report
-pytest --cov=prc_data_challenge --cov-report=html
-```
-
 ## Code Quality
 
 ```bash
 # Format code with black
-black src/ tests/
+black src/
 
 # Lint code with ruff
-ruff check src/ tests/
-
-# Type check with mypy
-mypy src/
+ruff check src/
 ```
 
 ## License
 
-This project is licensed under the BSD 3-Clause License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the BSD 3-Clause License - see the
+[LICENSE](LICENSE) file for details.
