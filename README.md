@@ -1,20 +1,12 @@
 # PRC Data Challenge 2025
 
-A Python project for machine learning with Apache Parquet data.
+A Python project for machine learning with Apache Parquet data for the
+[PRC Data Challenge 2025](https://ansperformance.eu/study/data-challenge/dc2025).
 
-## Project Structure
+## Links
 
-```plain
-prc-data-challenge-2025/
-├── src/
-│   └── prc_data_challenge/
-│       ├── __init__.py
-│       ├── parquet_utils.py    # Utilities for Parquet file handling
-│       └── ml_utils.py          # Machine learning utilities
-├── pyproject.toml               # Project configuration and dependencies
-├── README.md
-└── LICENSE
-```
+- [Datasets](https://s3-console.opensky-network.org/browser/prc-2025-datasets)
+- [Submissions](https://s3-console.opensky-network.org/browser/prc-2025-zestful-volcano)
 
 ## Setup
 
@@ -23,100 +15,34 @@ prc-data-challenge-2025/
 - Python 3.9 or higher
 - pip (Python package installer)
 
-### Installation
+### Installation and Execution
 
-1. Clone the repository:
+1. Clone the repository
 
     ```bash
-    git clone https://github.com/sarumaj/prc-data-challenge-2025.git
+    git clone <https://github.com/sarumaj/prc-data-challenge-2025.git>
     cd prc-data-challenge-2025
     git lfs pull
     ```
 
-2. Create a virtual environment (recommended):
+2. Create a virtual environment (recommended)
 
     ```bash
     python -m venv venv
-    source venv/bin/activate  # On Windows: venv\Scripts\activate
+    source venv/bin/activate  # On Windows: venv\Scripts\Activate.ps1
     ```
 
-3. Install the package in development mode:
+3. Install the package in development mode-
 
     ```bash
     pip install -e .
     ```
 
-4. Install development dependencies (optional):
+4. Execute Playbook
 
     ```bash
-    pip install -e ".[dev]"
+    jupyter notebook playbook.ipynb
     ```
-
-5. For deep learning capabilities (optional):
-
-    ```bash
-    pip install -e ".[deep-learning]"
-    ```
-
-## Dependencies
-
-### Core Dependencies
-
-- **pandas**: Data manipulation and analysis
-- **numpy**: Numerical computing
-- **pyarrow**: Apache Parquet file support
-- **scikit-learn**: Machine learning algorithms
-- **xgboost**: Gradient boosting framework
-- **lightgbm**: Light Gradient Boosting Machine
-- **matplotlib**: Data visualization
-- **seaborn**: Statistical data visualization
-
-### Development Dependencies (optional)
-
-- **black**: Code formatter
-- **ruff**: Fast Python linter
-- **mypy**: Static type checker
-- **jupyter**: Interactive notebooks
-
-## Usage
-
-### Reading Parquet Files
-
-```python
-from prc_data_challenge.parquet_utils import read_parquet, get_parquet_schema
-
-# Read a Parquet file
-df = read_parquet("data.parquet")
-
-# Get schema information
-schema = get_parquet_schema("data.parquet")
-print(schema)
-```
-
-### Machine Learning Utilities
-
-```python
-from prc_data_challenge.ml_utils import split_data, get_feature_importance
-from sklearn.ensemble import RandomForestClassifier
-
-# Split data
-X_train, X_test, y_train, y_test = split_data(X, y, test_size=0.2)
-
-# Train a model and get feature importance
-model = RandomForestClassifier()
-model.fit(X_train, y_train)
-importances = get_feature_importance(model, feature_names)
-```
-
-## Code Quality
-
-```bash
-# Format code with black
-black src/
-
-# Lint code with ruff
-ruff check src/
-```
 
 ## License
 

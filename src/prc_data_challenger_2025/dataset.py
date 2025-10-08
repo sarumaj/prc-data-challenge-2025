@@ -5,14 +5,7 @@ from typing import Any, Dict, List
 import pandas as pd
 from tqdm import tqdm
 
-from .source import AIRPORTS_FILE, FLIGHTLIST_TRAIN_FILE, FUEL_TRAIN_FILE, read_parquet
-from .feature_extraction import (
-    extract_flight_features,
-    extract_segment_features,
-    extract_trajectory_features,
-    find_matching_flight,
-    load_trajectory_data,
-)
+from . import feature_extraction, source
 
 
 def extract_features_for_segment(
@@ -32,22 +25,20 @@ def extract_features_for_segment(
     if fuel_kg is not None:
         features["fuel_kg"] = fuel_kg
 
-    # Extract segment features
-    segment_features = extract_segment_features(segment_start, segment_end)
-    features.update(segment_features)
+    features["flight_duration"] = (segment_end - segment_start).total_seconds()
 
     # Find matching flight
-    flight_row = find_matching_flight(flight_id, segment_start, segment_end, flightlist_df)
+    flight_row = feature_extraction.find_matching_flight(flight_id, segment_start, segment_end, flightlist_df)
     if flight_row is None:
         return features  # Return only segment features if no flight found
 
     # Extract flight features
-    flight_features = extract_flight_features(flight_row, airports_df)
+    flight_features = feature_extraction.extract_flight_features(flight_row, airports_df)
     features.update(flight_features)
 
     # Extract trajectory features
-    trajectory_df = load_trajectory_data(flight_id)
-    trajectory_features = extract_trajectory_features(trajectory_df, segment_start, segment_end)
+    trajectory_df = feature_extraction.load_trajectory_data(flight_id)
+    trajectory_features = feature_extraction.extract_trajectory_features(trajectory_df, segment_start, segment_end)
     features.update(trajectory_features)
 
     return features
@@ -64,15 +55,11 @@ def create_features_from_dataframe(
     features_list: List[Dict[str, Any]] = []
 
     for _, row in tqdm(df.iterrows(), total=len(df), desc=desc):
-        flight_id = row["flight_id"]
-        segment_start = pd.to_datetime(row["start"])
-        segment_end = pd.to_datetime(row["end"])
-
         # Extract features
         features = extract_features_for_segment(
-            flight_id=flight_id,
-            segment_start=segment_start,
-            segment_end=segment_end,
+            flight_id=row["flight_id"],
+            segment_start=pd.to_datetime(row["start"]),
+            segment_end=pd.to_datetime(row["end"]),
             flightlist_df=flightlist_df,
             airports_df=airports_df,
             idx=row.get("idx"),
@@ -87,9 +74,9 @@ def create_features_from_dataframe(
 def create_training_dataset() -> pd.DataFrame:
     """Create a feature dataset from training data."""
     # Load raw data
-    fuel_train = read_parquet(FUEL_TRAIN_FILE)
-    flightlist_train = read_parquet(FLIGHTLIST_TRAIN_FILE)
-    airports = read_parquet(AIRPORTS_FILE)
+    fuel_train = source.read_parquet(source.FUEL_TRAIN_FILE)
+    flightlist_train = source.read_parquet(source.FLIGHTLIST_TRAIN_FILE)
+    airports = source.read_parquet(source.AIRPORTS_FILE)
 
     # Ensure datetime columns are properly typed
     fuel_train["start"] = pd.to_datetime(fuel_train["start"])

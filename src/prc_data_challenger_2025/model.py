@@ -13,9 +13,7 @@ from sklearn.model_selection import cross_val_score, train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from tqdm import tqdm
 
-from .dataset import create_training_dataset
-from .preprocessing import prepare_features_pipeline
-from .source import DATA_DIR
+from . import preprocessing, source
 
 
 class FeatureInfo(NamedTuple):
@@ -31,7 +29,7 @@ class FeatureInfo(NamedTuple):
 def prepare_features(df: pd.DataFrame, use_scaling: bool = True) -> FeatureInfo:
     """Prepare features for training"""
 
-    X, y, le_dict, scaler, feature_cols = prepare_features_pipeline(
+    X, y, le_dict, scaler, feature_cols = preprocessing.prepare_features_pipeline(
         df=df, use_scaling=use_scaling, fit_preprocessing=True
     )
 
@@ -83,7 +81,7 @@ def train_models(X: pd.DataFrame, y: pd.Series | None) -> Dict[str, Dict[str, An
     return results
 
 
-def save_model_artifacts(results: Dict[str, Dict[str, Any]], feature_info: FeatureInfo, output_dir: str = ".") -> str:
+def save_model_artifacts(results: Dict[str, Dict[str, Any]], feature_info: FeatureInfo) -> str:
     """Save the best model and associated artifacts"""
     import os
 
@@ -92,16 +90,18 @@ def save_model_artifacts(results: Dict[str, Dict[str, Any]], feature_info: Featu
     best_model = results[best_model_name]["model"]
 
     # Save model and preprocessing info
-    joblib.dump(best_model, os.path.join(output_dir, "best_fuel_model.pkl"))
-    joblib.dump(feature_info.feature_cols, os.path.join(output_dir, "feature_cols.pkl"))
-    joblib.dump(feature_info.le_dict, os.path.join(output_dir, "label_encoders.pkl"))
+    joblib.dump(best_model, source.DATA_DIR / "best_fuel_model.pkl")
+    joblib.dump(feature_info.feature_cols, source.DATA_DIR / "feature_cols.pkl")
+    joblib.dump(feature_info.le_dict, source.DATA_DIR / "label_encoders.pkl")
 
     # Save scaler if used
     if feature_info.scaler is not None:
-        joblib.dump(feature_info.scaler, os.path.join(output_dir, "feature_scaler.pkl"))
+        joblib.dump(feature_info.scaler, source.DATA_DIR / "feature_scaler.pkl")
 
     print(f"Best model: {best_model_name}")
     print(f"Best RMSE: {results[best_model_name]['rmse']:.2f}")
-    print(f"Model artifacts saved to {output_dir}")
+    print(
+        f"Model artifacts saved to {', '.join((str(p.relative_to(source.DATA_DIR.parent)) for p in source.DATA_DIR.glob("*.pkl")))}"
+    )
 
     return best_model_name

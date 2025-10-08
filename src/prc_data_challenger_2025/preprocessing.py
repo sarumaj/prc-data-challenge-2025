@@ -9,7 +9,7 @@ from sklearn.preprocessing import LabelEncoder, StandardScaler
 
 def get_categorical_columns(df: pd.DataFrame) -> list[str]:
     """Get list of categorical columns to encode"""
-    categorical_cols = ["aircraft_type", "flight_phase"]
+    categorical_cols = ["aircraft_type"]
 
     if "flight_id" in df.columns:
         categorical_cols.append("flight_id")
@@ -87,7 +87,6 @@ def get_feature_columns(df: pd.DataFrame) -> list[str]:
         "fuel_kg",  # Target variable
         "flight_id",  # Use encoded version instead
         "aircraft_type",  # Use encoded version instead
-        "flight_phase",  # Use encoded version instead
     }
 
     # Add any other object columns to exclude list (we use encoded versions)
