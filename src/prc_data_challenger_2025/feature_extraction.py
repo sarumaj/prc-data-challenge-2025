@@ -31,7 +31,7 @@ class FlightPhase(Enum):
 
 def load_trajectory_data(flight_id: str) -> pd.DataFrame | None:
     """Load trajectory data for a specific flight"""
-    return read_parquet(TRAJECTORY_DATA_FILES[flight_id])
+    return read_parquet(TRAJECTORY_DATA_FILES[flight_id]) if flight_id in TRAJECTORY_DATA_FILES else None
 
 
 def find_matching_flight(

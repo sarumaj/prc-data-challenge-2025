@@ -73,7 +73,9 @@ def encode_categorical_features(
                                 else 0
                             )
 
-                    df[col + "_encoded"] = df[col].apply(safe_transform)
+                    df[col + "_encoded"] = df[col].apply(
+                        safe_transform  # pyright: ignore[reportCallIssue, reportArgumentType]
+                    )
 
     return df, le_dict
 
@@ -140,7 +142,7 @@ def prepare_features_pipeline(
     feature_cols: list[str] | None = None,
     use_scaling: bool = True,
     fit_preprocessing: bool = True,
-) -> Tuple[pd.DataFrame, pd.Series, Dict[str, LabelEncoder], StandardScaler | None, list[str]]:
+) -> Tuple[pd.DataFrame, pd.Series | None, Dict[str, LabelEncoder], StandardScaler | None, list[str]]:
     """Complete feature preparation pipeline
 
     Args:
@@ -184,6 +186,6 @@ def prepare_features_pipeline(
         X, scaler = apply_scaling(X, scaler, fit_preprocessing)
 
     # Get target variable
-    y = df["fuel_kg"]
+    y = df["fuel_kg"] if "fuel_kg" in df.columns else None
 
     return X, y, le_dict, scaler, feature_cols

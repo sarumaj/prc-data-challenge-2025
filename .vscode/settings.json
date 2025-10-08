@@ -1,5 +1,6 @@
 {
   "cSpell.words": [
+    "acars",
     "ACARS",
     "arcsin",
     "Ciepiela",
@@ -20,6 +21,7 @@
     "pyarrow",
     "pyproject",
     "pytest",
+    "rmse",
     "scikit",
     "seaborn",
     "setuptools",

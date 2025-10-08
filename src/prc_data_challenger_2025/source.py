@@ -11,7 +11,7 @@ FLIGHTLIST_TRAIN_FILE = DATA_DIR / "flightlist_train.parquet"
 
 TRAJECTORY_DATA_FILES: Mapping[str, Path] = {p.stem: p for p in (DATA_DIR / "flights_train").glob("*.parquet")}
 
-FLIGHTLIST_RANK_FILE = DATA_DIR / "flightlist_rank.parquet"
+FLIGHTLIST_RANK_FILE = DATA_DIR / "flight_list_rank.parquet"
 FUEL_RANK_SUBMISSION_FILE = DATA_DIR / "fuel_rank_submission.parquet"
 
 
