@@ -13,7 +13,7 @@ from sklearn.model_selection import cross_val_score, train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from tqdm import tqdm
 
-from . import preprocessing, source
+from . import preprocessing
 
 
 class FeatureInfo(NamedTuple):
@@ -81,7 +81,7 @@ def train_models(X: pd.DataFrame, y: pd.Series | None) -> Dict[str, Dict[str, An
     return results
 
 
-def save_model_artifacts(results: Dict[str, Dict[str, Any]], feature_info: FeatureInfo) -> str:
+def save_model_artifacts(results: Dict[str, Dict[str, Any]], feature_info: FeatureInfo, output_dir: Path) -> str:
     """Save the best model and associated artifacts"""
     import os
 
@@ -90,18 +90,18 @@ def save_model_artifacts(results: Dict[str, Dict[str, Any]], feature_info: Featu
     best_model = results[best_model_name]["model"]
 
     # Save model and preprocessing info
-    joblib.dump(best_model, source.DATA_DIR / "best_fuel_model.pkl")
-    joblib.dump(feature_info.feature_cols, source.DATA_DIR / "feature_cols.pkl")
-    joblib.dump(feature_info.le_dict, source.DATA_DIR / "label_encoders.pkl")
+    joblib.dump(best_model, output_dir / "best_fuel_model.pkl")
+    joblib.dump(feature_info.feature_cols, output_dir / "feature_cols.pkl")
+    joblib.dump(feature_info.le_dict, output_dir / "label_encoders.pkl")
 
     # Save scaler if used
     if feature_info.scaler is not None:
-        joblib.dump(feature_info.scaler, source.DATA_DIR / "feature_scaler.pkl")
+        joblib.dump(feature_info.scaler, output_dir / "feature_scaler.pkl")
 
     print(f"Best model: {best_model_name}")
     print(f"Best RMSE: {results[best_model_name]['rmse']:.2f}")
     print(
-        f"Model artifacts saved to {', '.join((str(p.relative_to(source.DATA_DIR.parent)) for p in source.DATA_DIR.glob("*.pkl")))}"
+        f"Model artifacts saved to {', '.join((str(p.relative_to(output_dir.parent)) for p in output_dir.glob("*.pkl")))}"
     )
 
     return best_model_name

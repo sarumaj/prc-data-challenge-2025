@@ -1,16 +1,24 @@
 # pyright: basic
 
 from pathlib import Path
-from typing import Any, Dict
+from typing import Callable
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from . import dataset, preprocessing, source
+from . import feature_extraction, preprocessing
 
 
-def generate_predictions(submission_version: int = 1) -> Path:
+def generate_predictions(
+    submission_df: pd.DataFrame,
+    flightlist_rank_df: pd.DataFrame,
+    airports_df: pd.DataFrame,
+    trajectory_df_func: Callable[[str], pd.DataFrame | None],
+    model_dir: Path,
+    output_dir: Path,
+    submission_version: int = 1,
+) -> Path:
     """Generate predictions for submission
 
     Args:
@@ -19,42 +27,29 @@ def generate_predictions(submission_version: int = 1) -> Path:
     Returns:
         Path to the generated submission file
     """
-    print("Loading submission data...")
-    # Load submission template and related data
-    submission_df = source.read_parquet(source.FUEL_RANK_SUBMISSION_FILE)
-    flightlist_rank = source.read_parquet(source.FLIGHTLIST_RANK_FILE)
-    airports = source.read_parquet(source.AIRPORTS_FILE)
-
-    # Ensure datetime columns are properly typed
-    flightlist_rank["takeoff"] = pd.to_datetime(flightlist_rank["takeoff"])
-    flightlist_rank["landed"] = pd.to_datetime(flightlist_rank["landed"])
-
-    print("Loading trained model and artifacts...")
     # Load trained model and preprocessing info
+    model = joblib.load(model_dir / "best_fuel_model.pkl")
+    feature_cols = joblib.load(model_dir / "feature_cols.pkl")
+    le_dict = joblib.load(model_dir / "label_encoders.pkl")
+
+    # Try to load scaler (might not exist if scaling wasn't used)
     try:
-        model = joblib.load(source.DATA_DIR / "best_fuel_model.pkl")
-        feature_cols = joblib.load(source.DATA_DIR / "feature_cols.pkl")
-        le_dict = joblib.load(source.DATA_DIR / "label_encoders.pkl")
-
-        # Try to load scaler (might not exist if scaling wasn't used)
-        try:
-            scaler = joblib.load(source.DATA_DIR / "feature_scaler.pkl")
-            print("Loaded feature scaler")
-            use_scaling = True
-        except FileNotFoundError:
-            scaler = None
-            use_scaling = False
-            print("No feature scaler found - assuming no scaling was used")
-
-    except FileNotFoundError as e:
-        raise FileNotFoundError(f"Model artifacts not found. Please train the model first. Error: {e}")
+        scaler = joblib.load(model_dir / "feature_scaler.pkl")
+        use_scaling = True
+    except FileNotFoundError:
+        scaler = None
+        use_scaling = False
+        print("No feature scaler found - assuming no scaling was used")
 
     print("Creating features for submission data...")
     # Create features using the same pipeline as training
-    submission_features = dataset.create_prediction_dataset(
+    submission_features = feature_extraction.create_features_from_dataframe(
         submission_df,
-        flightlist_df=flightlist_rank,
-        airports_df=airports,
+        flightlist_df=flightlist_rank_df,
+        airports_df=airports_df,
+        trajectory_df_func=trajectory_df_func,
+        include_target=False,
+        desc="Creating submission features",
     )
 
     print(f"Created features for {len(submission_features)} records")
@@ -94,17 +89,13 @@ def generate_predictions(submission_version: int = 1) -> Path:
     result_df["fuel_kg"] = np.maximum(result_df["fuel_kg"], 0)
 
     # Save submission
-    submission_file = source.DATA_DIR / f"submission_v{submission_version}.parquet"
+    submission_file = output_dir / f"submission_v{submission_version}.parquet"
     result_df.to_parquet(submission_file, index=False)
 
     print(f"Predictions generated!")
     print(f"Average fuel prediction: {result_df['fuel_kg'].mean():.2f} kg")
     print(f"Min fuel prediction: {result_df['fuel_kg'].min():.2f} kg")
     print(f"Max fuel prediction: {result_df['fuel_kg'].max():.2f} kg")
-    print(f"Submission saved as {submission_file.relative_to(source.DATA_DIR.parent)}")
+    print(f"Submission saved as {submission_file.relative_to(output_dir.parent)}")
 
     return submission_file
-
-
-if __name__ == "__main__":
-    generate_predictions()

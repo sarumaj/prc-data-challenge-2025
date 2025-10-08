@@ -1,11 +1,10 @@
 # pyright: basic
 
-from typing import Any, Dict
+from typing import Any, Callable, Dict, List
 
 import numpy as np
 import pandas as pd
-
-from . import source
+from tqdm import tqdm
 
 
 def calculate_actual_flight_distance(latitude: pd.Series, longitude: pd.Series, altitude: pd.Series) -> float:
@@ -43,44 +42,90 @@ def calculate_actual_flight_distance(latitude: pd.Series, longitude: pd.Series, 
     return total_distance_km
 
 
-def load_trajectory_data(flight_id: str) -> pd.DataFrame | None:
-    """Load trajectory data for a specific flight"""
-    return (
-        source.read_parquet(source.TRAJECTORY_DATA_FILES[flight_id])
-        if flight_id in source.TRAJECTORY_DATA_FILES
-        else None
-    )
+def create_features_from_dataframe(
+    df: pd.DataFrame,
+    flightlist_df: pd.DataFrame,
+    airports_df: pd.DataFrame,
+    trajectory_df_func: Callable[[str], pd.DataFrame | None] | None,
+    include_target: bool = True,
+    desc: str = "Creating features",
+) -> pd.DataFrame:
+    """Create features from a DataFrame of flight segments."""
+    features_list: List[Dict[str, Any]] = []
+
+    for _, row in tqdm(df.iterrows(), total=len(df), desc=desc):
+        # Extract features
+        features = extract_features_for_segment(
+            flight_id=row["flight_id"],
+            segment_start=pd.to_datetime(row["start"]),
+            segment_end=pd.to_datetime(row["end"]),
+            flightlist_df=flightlist_df,
+            airports_df=airports_df,
+            trajectory_df=trajectory_df_func(row["flight_id"]) if trajectory_df_func else None,
+            fuel_kg=row.get("fuel_kg") if include_target else None,
+        )
+
+        features_list.append(features)
+
+    return pd.DataFrame(features_list)
 
 
-def find_matching_flight(
-    flight_id: str, segment_start: pd.Timestamp, segment_end: pd.Timestamp, flightlist_df: pd.DataFrame
-) -> pd.Series | None:
-    """Find the matching flight for a given flight_id and time segment."""
-    flight_info = flightlist_df[flightlist_df["flight_id"] == flight_id]
-    if flight_info.empty:
-        return None
+def extract_features_for_segment(
+    flight_id: str,
+    segment_start: pd.Timestamp,
+    segment_end: pd.Timestamp,
+    flightlist_df: pd.DataFrame,
+    airports_df: pd.DataFrame,
+    trajectory_df: pd.DataFrame | None,
+    fuel_kg: float | None = None,
+) -> Dict[str, Any]:
+    """Extract all features for a single flight segment.
 
-    # Check if there are multiple flights with the same ID
-    if len(flight_info) > 1:
-        # Try to find the flight that matches the time window
-        matching_flights = flight_info[
-            (flight_info["takeoff"] <= segment_end) & (flight_info["landed"] >= segment_start)
-        ]
+    Args:
+        flight_id (str): Flight identifier
+        segment_start (pd.Timestamp): Start time of the segment
+        segment_end (pd.Timestamp): End time of the segment
+        flightlist_df (pd.DataFrame): DataFrame containing flight information
+        airports_df (pd.DataFrame): DataFrame containing airport information
+        trajectory_df (pd.DataFrame | None): DataFrame containing trajectory data
+        fuel_kg (float | None): Fuel consumption for the segment (if available)
 
-        if not matching_flights.empty:
-            return matching_flights.iloc[0]
-        else:
-            # Fallback to closest flight by takeoff time
-            takeoff_times = pd.to_datetime(flight_info["takeoff"])
-            time_diffs = (takeoff_times - segment_start).abs()
-            closest_idx = time_diffs.idxmin()
-            return flight_info.loc[closest_idx]  # pyright: ignore[reportReturnType]
+    Returns:
+        Dict[str, Any]: Extracted features
+    """
+    # Start with metadata
+    features = {}
+    if fuel_kg is not None:
+        features["fuel_kg"] = fuel_kg
 
-    return flight_info.iloc[0]
+    features["flight_duration"] = (segment_end - segment_start).total_seconds()
+
+    # Find matching flight
+    flight_row = find_matching_flight(flight_id, segment_start, segment_end, flightlist_df)
+    if flight_row is None:
+        return features  # Return only segment features if no flight found
+
+    # Extract flight features
+    flight_features = extract_flight_features(flight_row, airports_df)
+    features.update(flight_features)
+
+    # Extract trajectory features
+    trajectory_features = extract_trajectory_features(trajectory_df, segment_start, segment_end)
+    features.update(trajectory_features)
+
+    return features
 
 
 def extract_flight_features(flight_row: pd.Series, airports_df: pd.DataFrame) -> Dict[str, Any]:
-    """Extract features from flight information and airport data."""
+    """Extract features from flight information and airport data.
+
+    Args:
+        flight_row (pd.Series): A row from the flightlist DataFrame
+        airports_df (pd.DataFrame): DataFrame containing airport information
+
+    Returns:
+        Dict[str, Any]: Extracted flight features
+    """
     features: Dict[str, Any] = {}
 
     # Basic flight info
@@ -116,18 +161,23 @@ def extract_flight_features(flight_row: pd.Series, airports_df: pd.DataFrame) ->
 def extract_trajectory_features(
     trajectory_df: pd.DataFrame | None, segment_start: pd.Timestamp, segment_end: pd.Timestamp
 ) -> Dict[str, Any]:
-    """Extract features from trajectory data for a specific time segment."""
+    """Extract features from trajectory data for a specific time segment.
+
+    Args:
+        trajectory_df (pd.DataFrame | None): DataFrame containing trajectory data
+        segment_start (pd.Timestamp): Start time of the segment
+        segment_end (pd.Timestamp): End time of the segment
+
+    Returns:
+        Dict[str, Any]: Extracted trajectory features
+    """
     if trajectory_df is None:
         return {}
 
-    trajectory_df = trajectory_df.copy()
-
-    # Ensure timestamp column is datetime
-    trajectory_df["timestamp"] = pd.to_datetime(trajectory_df["timestamp"])
-
     # Filter data within the segment time range
     segment_trajectory = trajectory_df[
-        (trajectory_df["timestamp"] >= segment_start) & (trajectory_df["timestamp"] <= segment_end)
+        (trajectory_df["timestamp"].dt.round("min") >= segment_start.round("min"))
+        & (trajectory_df["timestamp"].dt.round("min") <= segment_end.round("min"))
     ]
     segment_trajectory = segment_trajectory.dropna(subset=["latitude", "longitude", "altitude"], ignore_index=True)
 
@@ -146,3 +196,39 @@ def extract_trajectory_features(
         features["trajectory_distance_km"] = distance_km
 
     return features
+
+
+def find_matching_flight(
+    flight_id: str, segment_start: pd.Timestamp, segment_end: pd.Timestamp, flightlist_df: pd.DataFrame
+) -> pd.Series | None:
+    """Find the matching flight for a given flight_id and time segment.
+
+    Args:
+        flight_id (str): Flight identifier
+        segment_start (pd.Timestamp): Start time of the segment
+        segment_end (pd.Timestamp): End time of the segment
+        flightlist_df (pd.DataFrame): DataFrame containing flight information
+
+    Returns:
+        pd.Series | None: Matching flight row or None if not found
+    """
+    flight_info = flightlist_df[flightlist_df["flight_id"] == flight_id]
+    if flight_info.empty:
+        return None
+
+    # Check if there are multiple flights with the same ID
+    if len(flight_info) > 1:
+        # Try to find the flight that matches the time window
+        matching_flights = flight_info[
+            (flight_info["takeoff"] <= segment_end) & (flight_info["landed"] >= segment_start)
+        ]
+
+        if not matching_flights.empty:
+            return matching_flights.iloc[0]
+
+        # Fallback to closest flight by takeoff time
+        return flight_info.loc[
+            (pd.to_datetime(flight_info["takeoff"]) - segment_start).abs().idxmin()
+        ]  # pyright: ignore[reportReturnType]
+
+    return flight_info.iloc[0]
