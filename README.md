@@ -8,79 +8,157 @@ A Python project for machine learning with Apache Parquet data for the
 - [Datasets](https://s3-console.opensky-network.org/browser/prc-2025-datasets)
 - [Submissions](https://s3-console.opensky-network.org/browser/prc-2025-zestful-volcano)
 
-## Setup
+## Quick Start
 
 ### Prerequisites
 
 - Python 3.9 or higher
 - pip (Python package installer)
 
-### Installation and Execution
+### Installation
 
 1. Clone the repository
 
-    ```bash
-    git clone <https://github.com/sarumaj/prc-data-challenge-2025.git>
-    cd prc-data-challenge-2025
-    git lfs pull
-    ```
+   ```bash
+   git clone https://github.com/sarumaj/prc-data-challenge-2025.git
+   cd prc-data-challenge-2025
+   git lfs pull
+   ```
 
 2. Create a virtual environment (recommended)
 
-    ```bash
-    python -m venv venv
-    source venv/bin/activate  # On Windows: venv\Scripts\Activate.ps1
-    ```
+   ```bash
+   python -m venv venv
+   source venv/bin/activate  # On Windows: venv\Scripts\Activate.ps1
+   ```
 
-3. Install the package in development mode-
+3. Install the package in development mode
 
-    ```bash
-    pip install -e .
-    ```
+   ```bash
+   pip install -e .
+   ```
 
-4. Execute Playbook
+4. Execute the main pipeline
+   ```bash
+   jupyter notebook playbook.ipynb
+   ```
 
-    ```bash
-    jupyter notebook playbook.ipynb
-    ```
+### Optional: GPU Acceleration
 
-### Evaluation
+For improved performance with NVIDIA GPUs, install cuML: [instructions](https://docs.rapids.ai/install/).
 
-During the execution of `playbook.ipynb`:
+## Data Requirements
 
-1. the dataset is being loaded and inspected
-2. the dataset is being preprocessed
-    (i.e. missing values ar being handled data features become extracted)
-3. the models are trained
-4. the models are being evaluated
-    (e.i. predictions are being made and compared with dataset)
-5. the best model is being selected based on the RMSE metric
+### Input Data Structure
 
-The fine tuning of the model to improve the RMSE metric can be done by either
-altering the feature extraction process or altering the model parameters.
+Place your datasets in the following structure:
 
-The feature extraction process consolidates trajectory data for each fuel
-consumption record by matching the time windows
-(see [feature_extraction.py](src/prc_data_challenger_2025/feature_extraction.py)).
+```
+data/
+├── apt.parquet                    # Airport information
+├── fuel_train.parquet            # Training fuel consumption data
+├── flightlist_train.parquet      # Training flight information
+├── fuel_rank_submission.parquet  # Evaluation fuel data
+├── flight_list_rank.parquet      # Evaluation flight information
+├── flights_train/                # Training trajectory data
+│   └── ${flight_id}.parquet
+└── flights_rank/                 # Evaluation trajectory data
+    └── ${flight_id}.parquet
+```
 
-The features include:
+### Generated Outputs
 
-- total_ground_distance: ground distance from origin airport to target airport
-in meters
-- total_actual_flight_distance: 3D-distance from origin airport to target airport
-in meters
-- total_altitude_change: change of altitude in meters between origin airport and
-target airport
-- segment_ground_distance: ground distance in meters for given trajectory fragment
-- segment_actual_flight_distance: 3D-distance in meters for given trajectory fragment
-- segment_altitude_change: change of altitude in meters for given trajectory fragment
+The pipeline creates these files during execution:
 
-For the latter, the parameter grid is being used, which can be freely customized
-(see ["model.py"](src/prc_data_challenger_2025/model.py)).
-At the moment GridSearchCV for Hyperparameter Tuning is being used.
-Other alternatives are possible: [Hyperparameter Tuning](https://medium.com/@andrewoik99/hyperparameter-tuning-using-gridsearchcv-randomizedsearchcv-halvinggridsearchcv-and-bayessearchcv-5dc947a45e2c),
+- `data/features_train.parquet` - Extracted features dataset
+- `data/best_fuel_model.pkl` - Trained model
+- `data/feature_cols.pkl` - Feature column information
+- `data/label_encoders.pkl` - Categorical encoders
+- `data/feature_scaler.pkl` - Feature scaling parameters
+- `data/submission_v*.parquet` - Prediction results
+
+## How It Works
+
+### Pipeline Overview
+
+The `playbook.ipynb` notebook executes the following steps:
+
+1. **Data Loading & Inspection** - Load and examine datasets
+2. **Feature Engineering** - Extract meaningful features from trajectory data
+3. **Model Training** - Train and compare multiple machine learning models
+4. **Evaluation** - Select best model based on RMSE metric
+5. **Prediction Generation** - Create submission files for evaluation
+
+### Supported Models
+
+The project trains and compares multiple models:
+
+- **Random Forest Regressor** - Ensemble method with decision trees
+- **Gradient Boosting Regressor** - Sequential boosting algorithm
+- **XGBoost Regressor** - Optimized gradient boosting framework
+
+The best performing model (lowest RMSE) is automatically selected and saved.
+
+## Feature Engineering
+
+### Process Overview
+
+The feature extraction process includes:
+
+1. **Trajectory Processing** - Time-based interpolation and segmentation
+2. **Distance Calculations** - Haversine formula for ground distances, 3D calculations for flight paths
+3. **Temporal Features** - Flight duration and time-based segmentation
+4. **Aircraft Features** - Aircraft type encoding and flight metadata
+
+### Extracted Features
+
+| Feature Name                   | Description                                                          | Data Source                                |
+| ------------------------------ | -------------------------------------------------------------------- | ------------------------------------------ |
+| total_ground_distance          | Ground distance from origin to destination airport (meters)          | `apt.parquet` & `flightlist_train.parquet` |
+| total_actual_flight_distance   | 3D distance from origin to destination airport (meters)              | `apt.parquet` & `flightlist_train.parquet` |
+| total_altitude_change          | Altitude difference between origin and destination airports (meters) | `apt.parquet` & `flightlist_train.parquet` |
+| segment_average_altitude       | Average altitude within trajectory segment (meters)                  | `flights_train/${flight_id}.parquet`       |
+| segment_ground_distance        | Ground distance for trajectory segment (meters)                      | `flights_train/${flight_id}.parquet`       |
+| segment_actual_flight_distance | 3D distance for trajectory segment (meters)                          | `flights_train/${flight_id}.parquet`       |
+| segment_altitude_change        | Altitude change within trajectory segment (meters)                   | `flights_train/${flight_id}.parquet`       |
+
+## Project Structure
+
+### Key Modules
+
+- [`explore.py`](src/prc_data_challenger_2025/explore.py) - Data inspection utilities
+- [`preprocessing.py`](src/prc_data_challenger_2025/preprocessing.py) - Feature preprocessing pipeline
+- [`feature_extraction.py`](src/prc_data_challenger_2025/feature_extraction.py) - Trajectory feature engineering
+- [`model.py`](src/prc_data_challenger_2025/model.py) - Model training and evaluation
+- [`predict.py`](src/prc_data_challenger_2025/predict.py) - Prediction generation for submissions
+
+## Customization
+
+### Model Tuning
+
+Fine-tune the model performance by:
+
+1. **Feature Engineering** - Modify the feature extraction process in [`feature_extraction.py`](src/prc_data_challenger_2025/feature_extraction.py)
+2. **Hyper-Parameters** - Adjust parameter grids in [`model.py`](src/prc_data_challenger_2025/model.py)
+3. **Model Selection** - Add new models or modify existing ones
+
+The current implementation uses GridSearchCV for hyperparameter tuning. Consider alternatives like RandomizedSearchCV or Bayesian optimization for larger parameter spaces.
+
+### Data Preprocessing
+
+The preprocessing pipeline includes:
+
+- Categorical feature encoding using LabelEncoder
+- Missing value imputation with median values
+- Optional feature scaling with StandardScaler
+- Automatic feature column selection and validation
+
+## Additional information
+
+- **Missing trajectory files**: Some flight IDs may not have corresponding trajectory data
+- **Memory usage**: Large datasets may require sufficient RAM (3GB+ recommended)
+- **GPU acceleration**: cuML extension is optional and requires NVIDIA GPU with CUDA support
 
 ## License
 
-This project is licensed under the BSD 3-Clause License - see the
-[LICENSE](LICENSE) file for details.
+This project is licensed under the BSD 3-Clause License - see the [LICENSE](LICENSE) file for details.

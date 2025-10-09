@@ -12,6 +12,7 @@ class DistanceFeatures(NamedTuple):
 
     ground_distance: np.float64
     altitude_change: np.float64
+    average_altitude: np.float64
     actual_flight_distance: np.float64
 
 
@@ -50,6 +51,7 @@ def calculate_actual_flight_distance(
     total_distance = dist3d.sum(dtype=np.float64)
 
     return DistanceFeatures(
+        average_altitude=alt.mean(dtype=np.float64) * 0.3048,  # convert feet to meters
         ground_distance=ground_dist.sum(dtype=np.float64),
         altitude_change=d_alt.sum(dtype=np.float64),
         actual_flight_distance=total_distance,
@@ -213,14 +215,6 @@ def extract_trajectory_features(
 
     # Select only the segment range
     segment_trajectory = segment_trajectory.loc[segment_start:segment_end].reset_index(names="timestamp")
-
-    # Filter data within the segment time range
-    # segment_trajectory = trajectory_df[
-    #    (trajectory_df["timestamp"].dt.round("min", nonexistent="shift_forward") >= segment_start.round("min"))
-    #    & (trajectory_df["timestamp"].dt.round("min", nonexistent="shift_backward") <= segment_end.round("min"))
-    # ]
-    # segment_trajectory = segment_trajectory.dropna(subset=["latitude", "longitude", "altitude"], ignore_index=True)
-
     if segment_trajectory.empty:
         return {}
 
@@ -232,6 +226,7 @@ def extract_trajectory_features(
     distance_features = calculate_actual_flight_distance(
         segment_trajectory["latitude"], segment_trajectory["longitude"], segment_trajectory["altitude"]
     )
+    features["segment_average_altitude"] = distance_features.average_altitude
     features["segment_ground_distance"] = distance_features.ground_distance
     features["segment_altitude_change"] = distance_features.altitude_change
     features["segment_actual_flight_distance"] = distance_features.actual_flight_distance

@@ -9,7 +9,7 @@ import pandas as pd
 import xgboost as xgb
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
-from sklearn.model_selection import GridSearchCV, cross_val_score, train_test_split
+from sklearn.model_selection import GridSearchCV, TimeSeriesSplit, cross_val_score, train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from tqdm import tqdm
 
@@ -36,6 +36,7 @@ class ModelResult(NamedTuple):
     cv_rmse: float
     cv_std: float
     best_params: Dict[str, Any]
+    feature_importances: np.ndarray | None
 
 
 TrainingInfo: TypeAlias = Dict[str, ModelResult]
@@ -67,27 +68,36 @@ def train_models(X: pd.DataFrame, y: pd.Series | None) -> TrainingInfo:
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
     models = {
-        "RandomForest": RandomForestRegressor(random_state=42, n_jobs=-1),
-        "GradientBoosting": GradientBoostingRegressor(random_state=42),
-        "XGBoost": xgb.XGBRegressor(random_state=42, n_jobs=-1),
+        "RandomForest": RandomForestRegressor(random_state=42, n_jobs=-1, criterion="friedman_mse"),
+        "GradientBoosting": GradientBoostingRegressor(
+            random_state=42,
+            n_iter_no_change=10,
+            criterion="friedman_mse",
+            loss="squared_error",
+        ),
+        "XGBoost": xgb.XGBRegressor(
+            random_state=42,
+            n_jobs=-1,
+            eval_metric="rmse",
+        ),
     }
 
     param_grids = {
         "RandomForest": {
-            "n_estimators": [100, 200],
+            "n_estimators": [50, 100],
             "max_depth": [10, 15],
             "min_samples_split": [2, 5],
             "min_samples_leaf": [1, 2],
         },
         "GradientBoosting": {
-            "n_estimators": [100, 200],
+            "n_estimators": [50, 100],
             "max_depth": [5, 8],
-            "learning_rate": [0.05, 0.1],
+            "learning_rate": [0.1],
         },
         "XGBoost": {
-            "n_estimators": [100, 200],
+            "n_estimators": [50, 100],
             "max_depth": [5, 8],
-            "learning_rate": [0.05, 0.1],
+            "learning_rate": [0.1],
         },
     }
 
@@ -97,7 +107,7 @@ def train_models(X: pd.DataFrame, y: pd.Series | None) -> TrainingInfo:
         grid = GridSearchCV(
             model,
             param_grids[name],
-            cv=3,
+            cv=TimeSeriesSplit(n_splits=3),
             scoring="neg_root_mean_squared_error",
             n_jobs=-1,
             verbose=2,
@@ -123,13 +133,18 @@ def train_models(X: pd.DataFrame, y: pd.Series | None) -> TrainingInfo:
             cv_rmse=-cv_scores.mean(),
             cv_std=cv_scores.std(),
             best_params=grid.best_params_,
+            feature_importances=best_model.feature_importances_,
         )
-
         print(
             f"{name} - RMSE: {rmse:.2f}, MAE: {mae:.2f}, "
             f"CV RMSE: {-cv_scores.mean():.2f}±{cv_scores.std():.2f}, "
-            f"Best Params: {grid.best_params_}"
+            f"Best Params: {grid.best_params_}, ",
+            end="",
         )
+
+        feature_importance_dict = dict(zip(X.columns, best_model.feature_importances_))
+        sorted_features = sorted(feature_importance_dict.items(), key=lambda x: x[1], reverse=True)
+        print(f"Top 5 Features: {dict(sorted_features[:5]) }")
 
     return results
 
