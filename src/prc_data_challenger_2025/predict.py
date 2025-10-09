@@ -11,8 +11,8 @@ from . import feature_extraction, preprocessing
 
 
 def generate_predictions(
-    submission_df: pd.DataFrame,
-    flightlist_rank_df: pd.DataFrame,
+    eval_df: pd.DataFrame,
+    flightlist_eval_df: pd.DataFrame,
     airports_df: pd.DataFrame,
     trajectory_df_func: Callable[[str], pd.DataFrame | None],
     model_dir: Path,
@@ -22,7 +22,13 @@ def generate_predictions(
     """Generate predictions for submission
 
     Args:
-        submission_version: Version number for the submission file
+        eval_df (pd.DataFrame): Evaluation dataframe with flight info
+        flightlist_eval_df (pd.DataFrame): Flight list dataframe for evaluation
+        airports_df (pd.DataFrame): Airports dataframe
+        trajectory_df_func (Callable[[str], pd.DataFrame | None]): Function to get trajectory data
+        model_dir (Path): Directory where the trained model and preprocessing info are stored
+        output_dir (Path): Directory to save the submission file
+        submission_version (int): Version number for the submission file
 
     Returns:
         Path to the generated submission file
@@ -44,8 +50,8 @@ def generate_predictions(
     print("Creating features for submission data...")
     # Create features using the same pipeline as training
     submission_features = feature_extraction.create_features_from_dataframe(
-        submission_df,
-        flightlist_df=flightlist_rank_df,
+        eval_df,
+        flightlist_df=flightlist_eval_df,
         airports_df=airports_df,
         trajectory_df_func=trajectory_df_func,
         include_target=False,
@@ -75,12 +81,12 @@ def generate_predictions(
 
     print("Creating submission file...")
     # Create submission file
-    result_df = submission_df.copy()
+    result_df = eval_df.copy()
 
     # Map predictions back to original indices
     if len(submission_features) > 0:
-        prediction_map = dict(zip(submission_features["idx"], predictions))
-        result_df["fuel_kg"] = result_df["idx"].map(prediction_map).fillna(0)
+        prediction_map = dict(zip(submission_features.index, predictions))
+        result_df["fuel_kg"] = result_df.index.map(prediction_map).fillna(0)
     else:
         print("Warning: No features were created. Setting all predictions to 0.")
         result_df["fuel_kg"] = 0

@@ -1,13 +1,23 @@
 # pyright: basic
 
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, NamedTuple
 
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
 
-def calculate_actual_flight_distance(latitude: pd.Series, longitude: pd.Series, altitude: pd.Series) -> float:
+class DistanceFeatures(NamedTuple):
+    """Container for distance-related features"""
+
+    ground_distance: np.float64
+    altitude_change: np.float64
+    actual_flight_distance: np.float64
+
+
+def calculate_actual_flight_distance(
+    latitude: pd.Series, longitude: pd.Series, altitude: pd.Series
+) -> DistanceFeatures:
     """Calculate the actual flight distance from trajectory data.
 
     Args:
@@ -16,12 +26,12 @@ def calculate_actual_flight_distance(latitude: pd.Series, longitude: pd.Series, 
         altitude (pd.Series): Altitude points in feet
 
     Returns:
-        float: Total flight distance in kilometers
+        DistanceFeatures: Named tuple with ground distance, altitude change, and actual flight distance
     """
     # Convert lat/lon to radians
     lat = np.radians(latitude.to_numpy())
     lon = np.radians(longitude.to_numpy())
-    alt = altitude.to_numpy()  # meters
+    alt = altitude.to_numpy()  # feet
 
     # Earth radius in meters
     R = 6371000
@@ -37,9 +47,13 @@ def calculate_actual_flight_distance(latitude: pd.Series, longitude: pd.Series, 
 
     # 3D distance: sqrt(ground_dist^2 + d_alt^2)
     dist3d = np.sqrt(ground_dist**2 + d_alt**2)
-    total_distance_km = dist3d.sum() / 1000  # convert to km
+    total_distance = dist3d.sum(dtype=np.float64)
 
-    return total_distance_km
+    return DistanceFeatures(
+        ground_distance=ground_dist.sum(dtype=np.float64),
+        altitude_change=d_alt.sum(dtype=np.float64),
+        actual_flight_distance=total_distance,
+    )
 
 
 def create_features_from_dataframe(
@@ -141,19 +155,14 @@ def extract_flight_features(flight_row: pd.Series, airports_df: pd.DataFrame) ->
     if not origin_info.empty and not dest_info.empty:
         features["origin"] = flight_row["origin_icao"]
         features["destination"] = flight_row["destination_icao"]
-        distance_km = calculate_actual_flight_distance(
-            pd.concat(
-                [origin_info["latitude"], dest_info["latitude"]], ignore_index=True
-            ),  # pyright: ignore[reportArgumentType]
-            pd.concat(
-                [origin_info["longitude"], dest_info["longitude"]], ignore_index=True
-            ),  # pyright: ignore[reportArgumentType]
-            pd.concat(
-                [origin_info["elevation"], dest_info["elevation"]], ignore_index=True
-            ),  # pyright: ignore[reportArgumentType]
+        distance_features = calculate_actual_flight_distance(
+            pd.Series([origin_info.iloc[0]["latitude"], dest_info.iloc[0]["latitude"]]),
+            pd.Series([origin_info.iloc[0]["longitude"], dest_info.iloc[0]["longitude"]]),
+            pd.Series([origin_info.iloc[0]["elevation"], dest_info.iloc[0]["elevation"]]),
         )
-        if not np.isnan(distance_km):
-            features["direct_distance_km"] = distance_km
+        features["total_distance"] = distance_features.actual_flight_distance
+        features["total_elevation_change"] = distance_features.altitude_change
+        features["total_ground_distance"] = distance_features.ground_distance
 
     return features
 
@@ -171,17 +180,48 @@ def extract_trajectory_features(
     Returns:
         Dict[str, Any]: Extracted trajectory features
     """
-    if trajectory_df is None:
+
+    if trajectory_df is None or trajectory_df.empty:
         return {}
 
-    # Filter data within the segment time range
-    segment_trajectory = trajectory_df[
-        (trajectory_df["timestamp"].dt.round("min") >= segment_start.round("min"))
-        & (trajectory_df["timestamp"].dt.round("min") <= segment_end.round("min"))
-    ]
-    segment_trajectory = segment_trajectory.dropna(subset=["latitude", "longitude", "altitude"], ignore_index=True)
+    trajectory_df = trajectory_df.copy()
 
-    if segment_trajectory.empty or len(segment_trajectory) < 2:
+    if not isinstance(trajectory_df.index, pd.DatetimeIndex):
+        if "timestamp" in trajectory_df.columns:
+            trajectory_df["timestamp"] = pd.to_datetime(trajectory_df["timestamp"])
+            trajectory_df = trajectory_df.sort_values("timestamp").drop_duplicates("timestamp", keep="first")
+            trajectory_df = trajectory_df.set_index("timestamp", drop=True)
+        else:
+            return {}
+
+    idx_tz = trajectory_df.index.tz  # pyright: ignore[reportAttributeAccessIssue]
+    if idx_tz is not None:
+        segment_start = segment_start.tz_convert(idx_tz) if segment_start.tzinfo else segment_start.tz_localize(idx_tz)
+        segment_end = segment_end.tz_convert(idx_tz) if segment_end.tzinfo else segment_end.tz_localize(idx_tz)
+    else:
+        segment_start = segment_start.tz_localize(None)
+        segment_end = segment_end.tz_localize(None)
+
+    # Construct a time index that includes segment boundaries
+    all_times_index = trajectory_df.index.union(pd.DatetimeIndex([segment_start, segment_end]))
+    segment_trajectory = trajectory_df.reindex(all_times_index).sort_index()
+
+    # Interpolate numeric columns (latitude, longitude, altitude)
+    segment_trajectory[["latitude", "longitude", "altitude"]] = segment_trajectory[
+        ["latitude", "longitude", "altitude"]
+    ].interpolate(method="time")
+
+    # Select only the segment range
+    segment_trajectory = segment_trajectory.loc[segment_start:segment_end].reset_index(names="timestamp")
+
+    # Filter data within the segment time range
+    # segment_trajectory = trajectory_df[
+    #    (trajectory_df["timestamp"].dt.round("min", nonexistent="shift_forward") >= segment_start.round("min"))
+    #    & (trajectory_df["timestamp"].dt.round("min", nonexistent="shift_backward") <= segment_end.round("min"))
+    # ]
+    # segment_trajectory = segment_trajectory.dropna(subset=["latitude", "longitude", "altitude"], ignore_index=True)
+
+    if segment_trajectory.empty:
         return {}
 
     features = {
@@ -189,11 +229,12 @@ def extract_trajectory_features(
             segment_trajectory["timestamp"].max() - segment_trajectory["timestamp"].min()
         ).total_seconds()
     }
-    distance_km = calculate_actual_flight_distance(
+    distance_features = calculate_actual_flight_distance(
         segment_trajectory["latitude"], segment_trajectory["longitude"], segment_trajectory["altitude"]
     )
-    if not np.isnan(distance_km):
-        features["trajectory_distance_km"] = distance_km
+    features["segment_ground_distance"] = distance_features.ground_distance
+    features["segment_altitude_change"] = distance_features.altitude_change
+    features["segment_actual_flight_distance"] = distance_features.actual_flight_distance
 
     return features
 
@@ -220,7 +261,8 @@ def find_matching_flight(
     if len(flight_info) > 1:
         # Try to find the flight that matches the time window
         matching_flights = flight_info[
-            (flight_info["takeoff"] <= segment_end) & (flight_info["landed"] >= segment_start)
+            (flight_info["takeoff"].dt.round("min", nonexistent="shift_backward") <= segment_end.round("min"))
+            & (flight_info["landed"].dt.round("min", nonexistent="shift_forward") >= segment_start.round("min"))
         ]
 
         if not matching_flights.empty:
