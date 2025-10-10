@@ -54,6 +54,7 @@ def generate_predictions(
         flightlist_df=flightlist_eval_df,
         airports_df=airports_df,
         trajectory_df_func=trajectory_df_func,
+        outlier_validation_df=None,
         include_target=False,
         desc="Creating submission features",
     )

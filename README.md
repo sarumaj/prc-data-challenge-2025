@@ -39,6 +39,7 @@ A Python project for machine learning with Apache Parquet data for the
    ```
 
 4. Execute the main pipeline
+
    ```bash
    jupyter notebook playbook.ipynb
    ```
@@ -53,9 +54,9 @@ For improved performance with NVIDIA GPUs, install cuML: [instructions](https://
 
 Place your datasets in the following structure:
 
-```
+```bash
 data/
-├── apt.parquet                    # Airport information
+├── apt.parquet                   # Airport information
 ├── fuel_train.parquet            # Training fuel consumption data
 ├── flightlist_train.parquet      # Training flight information
 ├── fuel_rank_submission.parquet  # Evaluation fuel data
@@ -103,34 +104,49 @@ The best performing model (lowest RMSE) is automatically selected and saved.
 
 ### Process Overview
 
+The feature extraction and preprocessing pipeline utilizes the methodology of the
+[ICAO Carbon Emissions Calculator](https://www.icao.int/environmental-protection/CarbonOffset/Pages/default.aspx).
+This ensures that feature selection and outlier detection are aligned with
+internationally recognized standards for aviation emissions estimation.
+
 The feature extraction process includes:
 
 1. **Trajectory Processing** - Time-based interpolation and segmentation
-2. **Distance Calculations** - Haversine formula for ground distances, 3D calculations for flight paths
+2. **Distance Calculations** - Haversine formula for ground distances, 3D
+calculations for flight paths
 3. **Temporal Features** - Flight duration and time-based segmentation
 4. **Aircraft Features** - Aircraft type encoding and flight metadata
+5. **ICAO Methodology Integration** - Outlier detection and validation based on
+the ICAO Carbon Emissions Calculator methodology
 
 ### Extracted Features
 
-| Feature Name                   | Description                                                          | Data Source                                |
-| ------------------------------ | -------------------------------------------------------------------- | ------------------------------------------ |
-| total_ground_distance          | Ground distance from origin to destination airport (meters)          | `apt.parquet` & `flightlist_train.parquet` |
-| total_actual_flight_distance   | 3D distance from origin to destination airport (meters)              | `apt.parquet` & `flightlist_train.parquet` |
-| total_altitude_change          | Altitude difference between origin and destination airports (meters) | `apt.parquet` & `flightlist_train.parquet` |
-| segment_average_altitude       | Average altitude within trajectory segment (meters)                  | `flights_train/${flight_id}.parquet`       |
-| segment_ground_distance        | Ground distance for trajectory segment (meters)                      | `flights_train/${flight_id}.parquet`       |
-| segment_actual_flight_distance | 3D distance for trajectory segment (meters)                          | `flights_train/${flight_id}.parquet`       |
-| segment_altitude_change        | Altitude change within trajectory segment (meters)                   | `flights_train/${flight_id}.parquet`       |
+<!-- markdownlint-disable MD013 -->
+| Feature Name                   | Description                                                                                  | Data Source                                                |
+|--------------------------------|----------------------------------------------------------------------------------------------|------------------------------------------------------------|
+| total_ground_distance          | Ground distance from origin to destination airport (nautical miles)                          | `apt.parquet` & `flightlist_train.parquet`                 |
+| total_actual_flight_distance   | 3D distance from origin to destination airport (nautical miles)                              | `apt.parquet` & `flightlist_train.parquet`                 |
+| total_altitude_change          | Total altitude change between origin and destination airports (feet)                         | `apt.parquet` & `flightlist_train.parquet`                 |
+| segment_average_altitude       | Average altitude within trajectory segment (feet)                                            | `flights_train/${flight_id}.parquet`                       |
+| segment_ground_distance        | Ground distance for trajectory segment (nautical miles)                                      | `flights_train/${flight_id}.parquet`                       |
+| segment_actual_flight_distance | Great-circle (3D) distance for trajectory segment (nautical miles)                           | `flights_train/${flight_id}.parquet`                       |
+| segment_altitude_change        | Total altitude change within trajectory segment (feet)                                       | `flights_train/${flight_id}.parquet`                       |
+| flight_duration                | Duration of the trajectory segment (seconds)                                                 | `flights_train/${flight_id}.parquet`                       |
+| fuel_kg_per_nm                 | Fuel consumption per nautical mile for the segment (kg/nm)                                   | Calculated as `fuel_kg` / `segment_actual_flight_distance` |
+<!-- markdownlint-enable MD013 -->
 
 ## Project Structure
 
 ### Key Modules
 
 - [`explore.py`](src/prc_data_challenger_2025/explore.py) - Data inspection utilities
-- [`preprocessing.py`](src/prc_data_challenger_2025/preprocessing.py) - Feature preprocessing pipeline
-- [`feature_extraction.py`](src/prc_data_challenger_2025/feature_extraction.py) - Trajectory feature engineering
+- [`preprocessing.py`](src/prc_data_challenger_2025/preprocessing.py) - Feature
+preprocessing pipeline
+- [`feature_extraction.py`](src/prc_data_challenger_2025/feature_extraction.py) -
+Trajectory feature engineering
 - [`model.py`](src/prc_data_challenger_2025/model.py) - Model training and evaluation
-- [`predict.py`](src/prc_data_challenger_2025/predict.py) - Prediction generation for submissions
+- [`predict.py`](src/prc_data_challenger_2025/predict.py) - Prediction generation
+for submissions
 
 ## Customization
 
@@ -142,7 +158,9 @@ Fine-tune the model performance by:
 2. **Hyper-Parameters** - Adjust parameter grids in [`model.py`](src/prc_data_challenger_2025/model.py)
 3. **Model Selection** - Add new models or modify existing ones
 
-The current implementation uses GridSearchCV for hyperparameter tuning. Consider alternatives like RandomizedSearchCV or Bayesian optimization for larger parameter spaces.
+The current implementation uses GridSearchCV for hyperparameter tuning. Consider
+alternatives like RandomizedSearchCV or Bayesian optimization for larger
+parameter spaces.
 
 ### Data Preprocessing
 
@@ -155,10 +173,13 @@ The preprocessing pipeline includes:
 
 ## Additional information
 
-- **Missing trajectory files**: Some flight IDs may not have corresponding trajectory data
+- **Missing trajectory files**: Some flight IDs may not have corresponding
+trajectory data
 - **Memory usage**: Large datasets may require sufficient RAM (3GB+ recommended)
-- **GPU acceleration**: cuML extension is optional and requires NVIDIA GPU with CUDA support
+- **GPU acceleration**: cuML extension is optional and requires NVIDIA GPU with
+CUDA support
 
 ## License
 
-This project is licensed under the BSD 3-Clause License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the BSD 3-Clause License - see the
+[LICENSE](LICENSE) file for details.

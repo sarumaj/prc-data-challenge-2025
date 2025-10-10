@@ -4,21 +4,22 @@ from typing import Any, Callable, Dict, List, NamedTuple
 
 import numpy as np
 import pandas as pd
+from geopy.distance import great_circle
 from tqdm import tqdm
+
+from .icao_methodology import calculate_gcd_correction_factor, is_outlier
 
 
 class DistanceFeatures(NamedTuple):
-    """Container for distance-related features"""
+    """Container for distance calculation results"""
 
-    ground_distance: np.float64
-    altitude_change: np.float64
-    average_altitude: np.float64
     actual_flight_distance: np.float64
+    altitude_change: np.float64
+    ground_distance: np.float64
+    average_altitude: np.float64
 
 
-def calculate_actual_flight_distance(
-    latitude: pd.Series, longitude: pd.Series, altitude: pd.Series
-) -> DistanceFeatures:
+def calculate_gcd(latitude: pd.Series, longitude: pd.Series, altitude: pd.Series) -> DistanceFeatures:
     """Calculate the actual flight distance from trajectory data.
 
     Args:
@@ -27,34 +28,43 @@ def calculate_actual_flight_distance(
         altitude (pd.Series): Altitude points in feet
 
     Returns:
-        DistanceFeatures: Named tuple with ground distance, altitude change, and actual flight distance
+        DistanceFeatures: Calculated distance features
     """
-    # Convert lat/lon to radians
-    lat = np.radians(latitude.to_numpy())
-    lon = np.radians(longitude.to_numpy())
-    alt = altitude.to_numpy()  # feet
 
-    # Earth radius in meters
-    R = 6371000
+    tmp_df = pd.DataFrame({"latitude": latitude, "longitude": longitude, "altitude": altitude})
+    tmp_df = (
+        tmp_df[
+            tmp_df["latitude"].between(-90, 90, inclusive="both")
+            & tmp_df["longitude"].between(-180, 180, inclusive="both")
+        ]
+        .dropna()
+        .reset_index(drop=True)
+    )
+    latitude = tmp_df["latitude"]
+    longitude = tmp_df["longitude"]
+    altitude = tmp_df["altitude"]
 
-    # Compute 3D distances between consecutive points
-    d_lat = lat[1:] - lat[:-1]
-    d_lon = lon[1:] - lon[:-1]
-    d_alt = (alt[1:] - alt[:-1]) * 0.3048  # convert feet to meters
+    if len(latitude) < 2 or len(longitude) < 2 or len(altitude) < 2:
+        return DistanceFeatures(
+            actual_flight_distance=np.float64(0.0),
+            altitude_change=np.float64(0.0),
+            ground_distance=np.float64(0.0),
+            average_altitude=np.float64(0.0),
+        )
 
-    a = np.sin(d_lat / 2) ** 2 + np.cos(lat[:-1]) * np.cos(lat[1:]) * np.sin(d_lon / 2) ** 2
-    c = 2 * np.arcsin(np.sqrt(a))
-    ground_dist = R * c  # meters
-
-    # 3D distance: sqrt(ground_dist^2 + d_alt^2)
-    dist3d = np.sqrt(ground_dist**2 + d_alt**2)
-    total_distance = dist3d.sum(dtype=np.float64)
+    total_ground_distance = sum(
+        great_circle((latitude.iloc[i - 1], longitude.iloc[i - 1]), (latitude.iloc[i], longitude.iloc[i])).nautical
+        for i in range(1, min(len(latitude), len(longitude)))
+    )
+    total_altitude_change = sum((abs(altitude.iloc[i] - altitude.iloc[i - 1]) for i in range(1, len(altitude))))
 
     return DistanceFeatures(
-        average_altitude=alt.mean(dtype=np.float64) * 0.3048,  # convert feet to meters
-        ground_distance=ground_dist.sum(dtype=np.float64),
-        altitude_change=d_alt.sum(dtype=np.float64),
-        actual_flight_distance=total_distance,
+        actual_flight_distance=np.float64(
+            calculate_gcd_correction_factor(total_ground_distance) * total_ground_distance
+        ),
+        altitude_change=np.float64(total_altitude_change),
+        ground_distance=np.float64(total_ground_distance),
+        average_altitude=np.float64(altitude.mean()),
     )
 
 
@@ -63,6 +73,7 @@ def create_features_from_dataframe(
     flightlist_df: pd.DataFrame,
     airports_df: pd.DataFrame,
     trajectory_df_func: Callable[[str], pd.DataFrame | None] | None,
+    outlier_validation_df: pd.DataFrame | None,
     include_target: bool = True,
     desc: str = "Creating features",
 ) -> pd.DataFrame:
@@ -70,7 +81,6 @@ def create_features_from_dataframe(
     features_list: List[Dict[str, Any]] = []
 
     for _, row in tqdm(df.iterrows(), total=len(df), desc=desc):
-        # Extract features
         features = extract_features_for_segment(
             flight_id=row["flight_id"],
             segment_start=pd.to_datetime(row["start"]),
@@ -78,6 +88,7 @@ def create_features_from_dataframe(
             flightlist_df=flightlist_df,
             airports_df=airports_df,
             trajectory_df=trajectory_df_func(row["flight_id"]) if trajectory_df_func else None,
+            outlier_validation_df=outlier_validation_df,
             fuel_kg=row.get("fuel_kg") if include_target else None,
         )
 
@@ -93,7 +104,8 @@ def extract_features_for_segment(
     flightlist_df: pd.DataFrame,
     airports_df: pd.DataFrame,
     trajectory_df: pd.DataFrame | None,
-    fuel_kg: float | None = None,
+    outlier_validation_df: pd.DataFrame | None,
+    fuel_kg: float | None,
 ) -> Dict[str, Any]:
     """Extract all features for a single flight segment.
 
@@ -110,7 +122,7 @@ def extract_features_for_segment(
         Dict[str, Any]: Extracted features
     """
     # Start with metadata
-    features = {}
+    features: Dict[str, Any] = {"outlier": False}
     if fuel_kg is not None:
         features["fuel_kg"] = fuel_kg
 
@@ -128,6 +140,20 @@ def extract_features_for_segment(
     # Extract trajectory features
     trajectory_features = extract_trajectory_features(trajectory_df, segment_start, segment_end)
     features.update(trajectory_features)
+
+    if (
+        fuel_kg is not None
+        and "segment_actual_flight_distance" in trajectory_features
+        and trajectory_features["segment_actual_flight_distance"] > 0
+    ):
+        fuel_burn_ratio = fuel_kg / trajectory_features.get("segment_actual_flight_distance", np.nan)
+        features["fuel_kg_per_nm"] = fuel_burn_ratio
+        if outlier_validation_df is not None and "aircraft_type" in features:
+            features["outlier"] = is_outlier(
+                aircraft_type=features["aircraft_type"],
+                fuel_kg_per_nm=np.float64(fuel_burn_ratio),
+                validation_df=outlier_validation_df,
+            )
 
     return features
 
@@ -157,7 +183,7 @@ def extract_flight_features(flight_row: pd.Series, airports_df: pd.DataFrame) ->
     if not origin_info.empty and not dest_info.empty:
         features["origin"] = flight_row["origin_icao"]
         features["destination"] = flight_row["destination_icao"]
-        distance_features = calculate_actual_flight_distance(
+        distance_features = calculate_gcd(
             pd.Series([origin_info.iloc[0]["latitude"], dest_info.iloc[0]["latitude"]]),
             pd.Series([origin_info.iloc[0]["longitude"], dest_info.iloc[0]["longitude"]]),
             pd.Series([origin_info.iloc[0]["elevation"], dest_info.iloc[0]["elevation"]]),
@@ -223,7 +249,7 @@ def extract_trajectory_features(
             segment_trajectory["timestamp"].max() - segment_trajectory["timestamp"].min()
         ).total_seconds()
     }
-    distance_features = calculate_actual_flight_distance(
+    distance_features = calculate_gcd(
         segment_trajectory["latitude"], segment_trajectory["longitude"], segment_trajectory["altitude"]
     )
     features["segment_average_altitude"] = distance_features.average_altitude

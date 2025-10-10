@@ -12,5 +12,9 @@ def inspect_df(df: pd.DataFrame):
     print(f"DataFrame memory usage:\n{df.memory_usage(deep=True)}", end="\n\n")
     numerical_cols = df.select_dtypes(include=["number"]).columns
     if len(numerical_cols) > 1:
-        display(df[numerical_cols].corr().style.background_gradient(cmap="coolwarm"))
+        display(
+            df.loc[:, [*numerical_cols]]
+            .corr()  # pyright: ignore[reportCallIssue]
+            .style.background_gradient(cmap="coolwarm")
+        )
     display(df.head())
