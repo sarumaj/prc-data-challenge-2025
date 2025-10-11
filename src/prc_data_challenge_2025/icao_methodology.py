@@ -127,8 +127,8 @@ def is_outlier(aircraft_type: str, fuel_kg_per_nm: np.float64, validation_df: pd
     if row.empty:
         return False
 
-    mean = row["fuel_kg_per_nm_mean"].values[0]
-    std = row["fuel_kg_per_nm_std"].values[0]
+    mean = row["fuel_kg_per_nm_mean"].values[0]  # pyright: ignore[reportUnknownMemberType]
+    std = row["fuel_kg_per_nm_std"].values[0]  # pyright: ignore[reportUnknownMemberType]
 
     if pd.isna(std) or std == 0:
         return False

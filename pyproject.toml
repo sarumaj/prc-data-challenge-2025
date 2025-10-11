@@ -9,17 +9,15 @@ authors = [
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
-  "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
 ]
 description = "Machine learning project for PRC Data Challenge 2025"
 license = {text = "BSD-3-Clause"}
 name = "prc-data-challenge-2025"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 version = "0.1.0"
 
 dependencies = [

@@ -174,7 +174,9 @@ def save_model_artifacts(results: TrainingInfo, feature_info: FeatureInfo, outpu
     print(f"Best model: {best_model_name}")
     print(f"Best RMSE: {results[best_model_name].rmse:.2f}")
     print(
-        f"Model artifacts saved to {', '.join((str(p.relative_to(output_dir.parent)) for p in output_dir.glob("*.pkl")))}"
+        "Model artifacts saved to {paths}".format(
+            paths=", ".join((str(p.relative_to(output_dir.parent)) for p in output_dir.glob("*.pkl")))
+        )
     )
 
     return best_model_name
