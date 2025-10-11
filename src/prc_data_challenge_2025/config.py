@@ -1,0 +1,165 @@
+from enum import Enum
+from pathlib import Path
+from typing import Any, Dict, List, Literal, TypeAlias
+
+import tomli
+import tomli_w
+from IPython.display import JSON, DisplayHandle
+from IPython.display import display as ipy_display  # pyright: ignore[reportUnknownVariableType]
+from pydantic import BaseModel, Field, model_validator
+
+Params: TypeAlias = Dict[str, List[Any]]
+
+
+class TrainableModel(str, Enum):
+    RANDOM_FOREST = "RandomForest"
+    GRADIENT_BOOSTING = "GradientBoosting"
+    XGBOOST = "XGBoost"
+    LIGHTGBM = "LightGBM"
+    CATBOOST = "CatBoost"
+    KERAS_REGRESSOR = "KerasRegressor"
+
+    @classmethod
+    def values(cls) -> List[str]:
+        return [item.value for item in cls]
+
+
+class ModelParameters(BaseModel):
+    """Model parameter grids for hyperparameter tuning"""
+
+    RandomForest: Params = Field(description="Random Forest parameters", default_factory=lambda: {})
+    GradientBoosting: Params = Field(description="Gradient Boosting parameters", default_factory=lambda: {})
+    XGBoost: Params = Field(description="XGBoost parameters", default_factory=lambda: {})
+    LightGBM: Params = Field(description="LightGBM parameters", default_factory=lambda: {})
+    CatBoost: Params = Field(description="CatBoost parameters", default_factory=lambda: {})
+    KerasRegressor: Params = Field(description="Keras Regressor parameters", default_factory=lambda: {})
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_params_with_none(cls, values: Dict[str, Any]) -> Dict[str, Any]:
+        """Convert 'null' strings to None in parameter lists"""
+        for name, field in cls.model_fields.items():
+            assert name in TrainableModel.values(), f"Unexpected model field: {field}"
+            for param_key, param_values in values.get(name, {}).items():
+                if isinstance(param_values, list):
+                    values[name][param_key] = [
+                        None if (isinstance(v, str) and v.lower().strip("\"'") == "null") else v
+                        for v in param_values  # pyright: ignore[reportUnknownVariableType]
+                    ]
+
+        return values
+
+
+class TrainingConfig(BaseModel):
+    """Training configuration parameters"""
+
+    test_size: float = Field(default=0.2, ge=0.1, le=0.5, description="Test set size")
+    random_state: int = Field(default=42, description="Random state for reproducibility")
+    cv_folds: int = Field(default=5, ge=2, le=10, description="Cross-validation folds")
+    time_series_splits: int = Field(default=3, ge=2, le=10, description="Time series cross-validation splits")
+    scoring: str = Field(default="neg_root_mean_squared_error", description="Scoring metric")
+    n_jobs: int = Field(default=-1, description="Number of parallel jobs")
+    verbose: int = Field(default=2, ge=0, le=3, description="Verbosity level")
+    early_stopping_patience: int = Field(
+        default=10, ge=1, le=20, description="Early stopping patience for models that support it"
+    )
+    validation_split: float = Field(
+        default=0.2, ge=0.1, le=0.5, description="Validation split for models that support it"
+    )
+
+
+class FeatureConfig(BaseModel):
+    """Feature engineering configuration"""
+
+    use_scaling: bool = Field(default=True, description="Apply feature scaling")
+    outlier_detection: bool = Field(default=True, description="Enable outlier detection")
+    outlier_threshold: float = Field(default=2.0, ge=1.0, le=5.0, description="Outlier detection threshold")
+    use_flight_features: bool = Field(default=True, description="Include flight-related features")
+
+
+class SelectionConfig(BaseModel):
+    """Model selection configuration"""
+
+    primary_metric: Literal["rmse", "mae", "cv_rmse"] = Field(default="rmse", description="Primary selection metric")
+
+
+class OutputConfig(BaseModel):
+    """Output configuration"""
+
+    data_dir: Path = Field(default=Path("data"), description="Directory to save data files")
+    save_cv_results: bool = Field(default=True, description="Save cross-validation results")
+    save_predictions: bool = Field(default=True, description="Save prediction results")
+    model_version: int = Field(default=1, ge=1, description="Model version number")
+
+
+class ModelConfig(BaseModel):
+    """Complete model configuration"""
+
+    model_parameters: ModelParameters = Field(default_factory=ModelParameters)
+    training: TrainingConfig = Field(default_factory=TrainingConfig)
+    features: FeatureConfig = Field(default_factory=FeatureConfig)
+    selection: SelectionConfig = Field(default_factory=SelectionConfig)
+    output: OutputConfig = Field(default_factory=OutputConfig)
+
+    @classmethod
+    def from_toml(cls, config_path: Path) -> "ModelConfig":
+        """Load configuration from TOML file"""
+        if not config_path.exists():
+            print(f"⚠️ Config file not found: {config_path}. Using default configuration.")
+            return cls()
+
+        try:
+            config_data = tomli.loads(config_path.read_text())
+            print(
+                f"✅ Configuration loaded from: {config_path.relative_to(Path.cwd()) if config_path.is_relative_to(Path.cwd()) else config_path}"
+            )
+            return cls(**config_data)
+        except Exception as e:
+            print(f"⚠️ Error loading config file: {e}. Using default configuration.")
+            return cls()
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary for compatibility with existing code"""
+        return self.model_dump(mode="python")
+
+    def display(self) -> DisplayHandle | None:
+        """Display the configuration in a readable format"""
+        return ipy_display(JSON(self.serialize(self.model_dump(mode="python"), None), expanded=True))
+
+    @property
+    def param_grids(self) -> Dict[TrainableModel, Dict[str, List[Any]]]:
+        """Get parameter grids in the format expected by GridSearchCV"""
+        return {TrainableModel(k): v for k, v in self.model_parameters.model_dump(mode="python").items()}
+
+    @staticmethod
+    def serialize(obj: Any, none_equivalent: Any = "null") -> Any:
+        """Recursively replace None values with 'null' string for TOML serialization"""
+        if obj is None:
+            return none_equivalent
+        if isinstance(obj, BaseModel):
+            return ModelConfig.serialize(obj.model_dump(mode="python"), none_equivalent)
+        if isinstance(obj, Enum):
+            return obj.value
+        if isinstance(obj, Path):
+            return obj.as_posix()
+        if isinstance(obj, dict):
+            return {
+                k: ModelConfig.serialize(v, none_equivalent)  # pyright: ignore[reportUnknownVariableType]
+                for k, v in obj.items()  # pyright: ignore[reportUnknownVariableType]
+            }
+        if isinstance(obj, list):
+            return [
+                ModelConfig.serialize(item, none_equivalent)
+                for item in obj  # pyright: ignore[reportUnknownVariableType]
+            ]
+        return obj
+
+    def save_to_toml(self, output_path: Path) -> None:
+        """Save current configuration to a TOML file"""
+        try:
+            output_path.write_text(tomli_w.dumps(self.serialize(self.model_dump(mode="python"))))
+            print(
+                f"✅ Configuration saved to: {output_path.relative_to(Path.cwd()) if output_path.is_relative_to(Path.cwd()) else output_path}"
+            )
+        except Exception as e:
+            print(f"⚠️ Error saving config file: {e}")

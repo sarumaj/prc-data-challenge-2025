@@ -1,7 +1,7 @@
 # PRC Data Challenge 2025
 
 A Python project for machine learning with Apache Parquet data for the
-[PRC Data Challenge 2025](https://ansperformance.eu/study/data-challenge/dc2025).
+[PRC Data Challenge 2025](https://ansperformance.eu/study/data-challenge/dc2025/).
 
 ## Links
 
@@ -38,7 +38,9 @@ A Python project for machine learning with Apache Parquet data for the
    pip install -e .
    ```
 
-4. Execute the main pipeline
+4. Verify or set parameters in [config.toml](config.toml)
+
+5. Execute the main pipeline
 
    ```bash
    jupyter notebook playbook.ipynb
@@ -98,6 +100,13 @@ The project trains and compares multiple models:
 - **Random Forest Regressor** - Ensemble method with decision trees
 - **Gradient Boosting Regressor** - Sequential boosting algorithm
 - **XGBoost Regressor** - Optimized gradient boosting framework
+- **Catboost** - Gradient boosting with categorical feature handling and reduced overfitting
+- **LightGBM** (unstable) - Fast gradient boosting framework with low memory usage
+- **KerasRegressor** (unstable) - Deep neural network with customizable architecture and regularization
+
+The models marked as _unstable_ may consume excessive computational resources,
+have longer training times, and/or require careful hyperparameter tuning to
+achieve optimal performance and prevent convergence issues.
 
 The best performing model (lowest RMSE) is automatically selected and saved.
 

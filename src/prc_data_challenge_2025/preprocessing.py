@@ -1,6 +1,6 @@
 # pyright: basic
 
-from typing import Dict, Tuple
+from typing import Dict, Literal, Tuple, TypeAlias
 
 import numpy as np
 import pandas as pd
@@ -24,17 +24,19 @@ def get_categorical_columns(df: pd.DataFrame) -> list[str]:
 
 
 def encode_categorical_features(
-    df: pd.DataFrame, le_dict: Dict[str, LabelEncoder] | None = None, fit_encoders: bool = True
+    df: pd.DataFrame,
+    le_dict: Dict[str, LabelEncoder] | None = None,
+    fit_encoders: bool = True,
 ) -> Tuple[pd.DataFrame, Dict[str, LabelEncoder]]:
-    """Encode categorical features using LabelEncoder
+    """Encode categorical features using Encoder
 
     Args:
         df: DataFrame to encode
-        le_dict: Existing label encoders (for prediction)
+        le_dict: Existing encoders (for prediction)
         fit_encoders: Whether to fit new encoders (True for training, False for prediction)
 
     Returns:
-        Tuple of (encoded_df, label_encoders_dict)
+        Tuple of (encoded_df, encoders_dict)
     """
     df = df.copy()
     categorical_cols = get_categorical_columns(df)

@@ -1,19 +1,31 @@
 # pyright: basic
 
-from pathlib import Path
-from typing import Any, Dict, NamedTuple, TypeAlias
+import json
+from enum import Enum
+from functools import partial
+from typing import Any, Dict, Generator, List, NamedTuple, TypeAlias
 
+import catboost as cb
 import joblib
+import keras
+import lightgbm as lgb
 import numpy as np
 import pandas as pd
+import tensorflow as tf
 import xgboost as xgb
+from scikeras.wrappers import KerasRegressor
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.model_selection import GridSearchCV, TimeSeriesSplit, cross_val_score, train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from tqdm import tqdm
 
-from . import preprocessing
+from . import config, preprocessing
+
+gpus = tf.config.list_physical_devices("GPU")
+if gpus:
+    for gpu in gpus:
+        tf.config.experimental.set_memory_growth(gpu, True)
 
 
 class FeatureInfo(NamedTuple):
@@ -36,17 +48,86 @@ class ModelResult(NamedTuple):
     cv_rmse: float
     cv_std: float
     best_params: Dict[str, Any]
-    feature_importances: np.ndarray | None
+    feature_importances: Dict[str, float] | None
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert ModelResult to a dictionary, excluding non-serializable fields"""
+        data = self._asdict()
+        data.pop("model", None)
+        return data
+
+
+class TrainingRequest(NamedTuple):
+    """Container for requesting intermediate training results"""
+
+    model: config.TrainableModel
+    skip: bool
 
 
 TrainingInfo: TypeAlias = Dict[str, ModelResult]
 
 
-def prepare_features(df: pd.DataFrame, use_scaling: bool = True) -> FeatureInfo:
+def create_keras_model(
+    input_dim: int,
+    hidden_layers: list = [128, 64, 32],
+    dropout_rate: float = 0.3,
+    optimizer: str = "adam",
+    loss: str = "mse",
+    metrics: List[str] = ["mae"],
+    learning_rate: float = 0.001,
+) -> keras.Model:
+    """Create a Keras neural network optimized for tabular regression
+
+    Args:
+        input_dim: Number of input features
+        hidden_layers: List of hidden layer sizes
+        dropout_rate: Dropout rate for regularization
+        optimizer: Optimizer to use
+        loss: Loss function
+        metrics: List of metrics to monitor
+
+    Returns:
+        (keras.Model): Compiled Keras model
+    """
+    model = keras.Sequential()
+
+    # Input layer with batch normalization
+    model.add(keras.layers.Dense(hidden_layers[0], input_shape=(input_dim,)))
+    model.add(keras.layers.BatchNormalization())
+    model.add(keras.layers.Activation("relu"))
+    model.add(keras.layers.Dropout(dropout_rate))
+
+    # Hidden layers
+    for units in hidden_layers[1:]:
+        model.add(keras.layers.Dense(units))
+        model.add(keras.layers.BatchNormalization())
+        model.add(keras.layers.Activation("relu"))
+        model.add(keras.layers.Dropout(dropout_rate))
+
+    # Output layer
+    model.add(keras.layers.Dense(1))
+
+    optimizer_instance = None
+    if optimizer.lower() == "adam":
+        optimizer_instance = keras.optimizers.Adam(learning_rate=learning_rate)
+    elif optimizer.lower() == "rmsprop":
+        optimizer_instance = keras.optimizers.RMSprop(learning_rate=learning_rate)
+    else:
+        optimizer_instance = keras.optimizers.get(optimizer)
+        if optimizer_instance is None:
+            raise ValueError(f"Unsupported optimizer: {optimizer}")
+
+        optimizer_instance.learning_rate.assign(learning_rate)  # pyright: ignore[reportAttributeAccessIssue]
+
+    model.compile(optimizer=optimizer, loss=loss, metrics=metrics)
+    return model
+
+
+def prepare_features(df: pd.DataFrame, conf: config.ModelConfig) -> FeatureInfo:
     """Prepare features for training"""
 
     X, y, le_dict, scaler, feature_cols = preprocessing.prepare_features_pipeline(
-        df=df, use_scaling=use_scaling, fit_preprocessing=True
+        df=df, use_scaling=conf.features.use_scaling, fit_preprocessing=True
     )
 
     print(f"Selected {len(feature_cols)} features: {feature_cols}")
@@ -55,127 +136,303 @@ def prepare_features(df: pd.DataFrame, use_scaling: bool = True) -> FeatureInfo:
     return FeatureInfo(feature_cols, le_dict, scaler, X, y)
 
 
-def train_models(X: pd.DataFrame, y: pd.Series | None) -> TrainingInfo:
-    """Train multiple models and compare performance
+def train_model(
+    X: pd.DataFrame,
+    y: pd.Series | None,
+    conf: config.ModelConfig,
+    model: config.TrainableModel,
+) -> ModelResult:
+    """Train a single model by name
 
     Args:
         X: Feature matrix
         y: Target variable
+        conf: Model configuration
+        model: Model to train
 
     Returns:
-        TrainingInfo: Dictionary of model results keyed by model name
+        ModelResult: Training result for the specified model
     """
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=conf.training.test_size,
+        random_state=conf.training.random_state,
+    )
 
-    models = {
-        "RandomForest": RandomForestRegressor(random_state=42, n_jobs=-1, criterion="friedman_mse"),
-        "GradientBoosting": GradientBoostingRegressor(
-            random_state=42,
-            n_iter_no_change=10,
-            criterion="friedman_mse",
-            loss="squared_error",
+    models: Dict[config.TrainableModel, Any] = {
+        config.TrainableModel.RANDOM_FOREST: RandomForestRegressor(
+            random_state=conf.training.random_state,
+            n_jobs=conf.training.n_jobs,
         ),
-        "XGBoost": xgb.XGBRegressor(
-            random_state=42,
-            n_jobs=-1,
-            eval_metric="rmse",
+        config.TrainableModel.GRADIENT_BOOSTING: GradientBoostingRegressor(
+            random_state=conf.training.random_state,
+        ),
+        config.TrainableModel.XGBOOST: xgb.XGBRegressor(
+            random_state=conf.training.random_state,
+            n_jobs=conf.training.n_jobs,
+        ),
+        config.TrainableModel.LIGHTGBM: lgb.LGBMRegressor(
+            random_state=conf.training.random_state,
+            n_jobs=conf.training.n_jobs,
+            verbosity=0,
+            force_col_wise=True,
+        ),
+        config.TrainableModel.CATBOOST: cb.CatBoostRegressor(
+            random_state=conf.training.random_state,
+            thread_count=conf.training.n_jobs,
+            verbose=0,
+        ),
+        config.TrainableModel.KERAS_REGRESSOR: KerasRegressor(
+            build_fn=partial(create_keras_model, X_train.shape[1]),
+            epochs=100,
+            batch_size=32,
+            validation_split=conf.training.validation_split,
+            random_state=conf.training.random_state,
+            callbacks=[
+                keras.callbacks.EarlyStopping(
+                    monitor="val_loss",
+                    patience=conf.training.early_stopping_patience,
+                    restore_best_weights=True,
+                )
+            ],
+            verbose=0,
+            hidden_layers=None,
+            dropout_rate=None,
+            optimizer="adam",
+            loss=None,
+            metrics=None,
+            learning_rate=None,
         ),
     }
 
-    param_grids = {
-        "RandomForest": {
-            "n_estimators": [50, 100],
-            "max_depth": [10, 15],
-            "min_samples_split": [2, 5],
-            "min_samples_leaf": [1, 2],
+    if model not in models:
+        raise ValueError(f"Model '{model}' not supported. Available models: {list(models.keys())}")
+
+    param_grids = conf.param_grids
+    if model not in param_grids:
+        raise ValueError(f"No parameters found for {model}")
+
+    print(f"🔄 Training {model.value}...")
+
+    grid = GridSearchCV(
+        estimator=models[model],
+        param_grid=param_grids[model],
+        cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
+        scoring=conf.training.scoring,
+        n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
+        verbose=conf.training.verbose,
+    )
+    grid.fit(X_train, y_train)
+    best_model = grid.best_estimator_
+
+    # Predictions
+    y_pred = best_model.predict(X_test)
+
+    # Metrics
+    rmse = np.sqrt(mean_squared_error(y_test, y_pred))
+    mae = mean_absolute_error(y_test, y_pred)
+
+    # Cross-validation
+    cv_scores = cross_val_score(
+        best_model,
+        X_train,
+        y_train,
+        cv=conf.training.cv_folds,
+        scoring=conf.training.scoring,
+    )
+
+    # Get feature importances
+    feature_importances = None
+    if hasattr(best_model, "feature_importances_"):
+        feature_importances = best_model.feature_importances_
+    elif model == config.TrainableModel.CATBOOST:
+        feature_importances = best_model.get_feature_importance()
+
+    result = ModelResult(
+        model_name=model.value,
+        model=best_model,
+        rmse=float(rmse),
+        mae=float(mae),
+        cv_rmse=float(cv_scores.mean()),
+        cv_std=float(cv_scores.std()),
+        best_params={
+            k: (str(v) if not isinstance(v, (int, float, bool, type(None))) else v)
+            for k, v in grid.best_params_.items()
         },
-        "GradientBoosting": {
-            "n_estimators": [50, 100],
-            "max_depth": [5, 8],
-            "learning_rate": [0.1],
-        },
-        "XGBoost": {
-            "n_estimators": [50, 100],
-            "max_depth": [5, 8],
-            "learning_rate": [0.1],
-        },
-    }
+        feature_importances=(
+            {
+                k: float(v)
+                for k, v in sorted(
+                    zip(X.columns, feature_importances),
+                    key=lambda x: x[1],
+                    reverse=True,
+                )
+            }
+            if feature_importances is not None
+            else None
+        ),
+    )
 
-    results: TrainingInfo = {}
+    print(
+        f"{model.value} - RMSE: {rmse:.2f}, MAE: {mae:.2f}, "
+        f"CV RMSE: {-cv_scores.mean():.2f}±{cv_scores.std():.2f}, "
+        f"Best Params: {grid.best_params_}, ",
+        end="",
+    )
 
-    for name, model in tqdm(models.items(), desc="Training models", total=len(models)):
-        grid = GridSearchCV(
-            model,
-            param_grids[name],
-            cv=TimeSeriesSplit(n_splits=3),
-            scoring="neg_root_mean_squared_error",
-            n_jobs=-1,
-            verbose=2,
-        )
-        grid.fit(X_train, y_train)
-        best_model = grid.best_estimator_
+    if result.feature_importances is not None:
+        print(f"Top 5 Features: {dict(tuple(result.feature_importances.items())[:5])}")
+    else:
+        print("Feature importances not available")
 
-        # Predictions
-        y_pred = best_model.predict(X_test)
-
-        # Metrics
-        rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-        mae = mean_absolute_error(y_test, y_pred)
-
-        # Cross-validation
-        cv_scores = cross_val_score(best_model, X_train, y_train, cv=5, scoring="neg_root_mean_squared_error")
-
-        results[name] = ModelResult(
-            model_name=name,
-            model=best_model,
-            rmse=rmse,
-            mae=mae,
-            cv_rmse=-cv_scores.mean(),
-            cv_std=cv_scores.std(),
-            best_params=grid.best_params_,
-            feature_importances=best_model.feature_importances_,
-        )
-        print(
-            f"{name} - RMSE: {rmse:.2f}, MAE: {mae:.2f}, "
-            f"CV RMSE: {-cv_scores.mean():.2f}±{cv_scores.std():.2f}, "
-            f"Best Params: {grid.best_params_}, ",
-            end="",
-        )
-
-        feature_importance_dict = dict(zip(X.columns, best_model.feature_importances_))
-        sorted_features = sorted(feature_importance_dict.items(), key=lambda x: x[1], reverse=True)
-        print(f"Top 5 Features: {dict(sorted_features[:5]) }")
-
-    return results
+    return result
 
 
-def save_model_artifacts(results: TrainingInfo, feature_info: FeatureInfo, output_dir: Path) -> str:
+def train_models(
+    X: pd.DataFrame,
+    y: pd.Series | None,
+    conf: config.ModelConfig,
+) -> Generator[TrainingInfo | None, TrainingRequest | None, TrainingInfo]:
+    """Train multiple models and compare performance using a generator pattern
+
+    Args:
+        X: Feature matrix
+        y: Target variable
+        conf: Model configuration
+
+    Yields:
+        TrainingInfo - after all models are trained
+
+    Receives:
+        TrainingRequest - to request training of a specific model or to skip it
+
+    Usage:
+        trainer = train_models(X, y, conf)
+        for model in TrainableModel:
+            request = TrainingRequest(model=model, skip=False)  # or skip=True to skip
+            trainer.send(request)
+        results = trainer.send(None)  # Finalize and get results
+    """
+
+    def inner() -> Generator[TrainingInfo | None, TrainingRequest | None, TrainingInfo]:
+
+        results: TrainingInfo = {}
+        done: Dict[config.TrainableModel, bool] = {}
+        progressbar = tqdm(total=len(config.TrainableModel), desc="Training models", unit="model")
+
+        # Initial yield to prime the generator
+        request = yield None
+
+        while request is not None:
+            if request.model in done and done[request.model]:
+                print(f"⚠️ Model {request.model.value} already processed, skipping")
+                request = yield None
+                continue
+
+            progressbar.update(1)
+            progressbar.set_postfix(model=request.model.value, skip=request.skip)
+
+            if request.skip:
+                print(f"⚠️ Skipping {request.model.value} as per request")
+                done[request.model] = False
+                request = yield None
+                continue
+
+            if request.model in done:
+                print(f"⚠️ Model {request.model.value} already trained, skipping")
+                request = yield None
+                continue
+
+            try:
+                result = train_model(X, y, conf, request.model)
+                results[request.model.value] = result
+                print(f"✅ Completed training: {request.model.value}")
+
+            except Exception as e:
+                print(f"❌ Failed to train {request.model.value}: {e}")
+
+            finally:
+                done[request.model] = True  # Mark as processed
+                request = yield None
+
+        progressbar.close()
+
+        if len(done) != len(config.TrainableModel):
+            raise RuntimeError("Training incomplete - not all models were processed")
+
+        if len(results) == 0:
+            raise RuntimeError("No models were trained - all were skipped or failed")
+
+        print("✅ All models processed")
+        yield results
+        return results
+
+    trainer = inner()
+    next(trainer)  # Prime the generator
+    return trainer
+
+
+def save_best_model_artifacts(
+    results: TrainingInfo,
+    feature_info: FeatureInfo,
+    conf: config.ModelConfig,
+) -> str:
     """Save the best model and associated artifacts
 
     Args:
         results: TrainingInfo containing model results
         feature_info: FeatureInfo containing feature preparation details
         output_dir: Directory to save model artifacts
+        submission_version: Version number for the submission
+
+    Returns:
+        str: Name of the best model
     """
 
-    # Find best model
-    best_model_name = min(results.keys(), key=lambda k: results[k].rmse)
+    # Find best model based on configuration
+    metric_key = conf.selection.primary_metric
+    if metric_key == "rmse":
+        best_model_name = min(results.keys(), key=lambda k: results[k].rmse)
+    elif metric_key == "mae":
+        best_model_name = min(results.keys(), key=lambda k: results[k].mae)
+    elif metric_key == "cv_rmse":
+        best_model_name = min(results.keys(), key=lambda k: results[k].cv_rmse)
+    else:
+        best_model_name = min(results.keys(), key=lambda k: results[k].rmse)
+
     best_model = results[best_model_name].model
 
+    # Prepare output directory
+    model_output_dir = conf.output.data_dir / f"model_v{conf.output.model_version}"
+    model_output_dir.mkdir(parents=True, exist_ok=True)
+
     # Save model and preprocessing info
-    joblib.dump(best_model, output_dir / "best_fuel_model.pkl")
-    joblib.dump(feature_info.feature_cols, output_dir / "feature_cols.pkl")
-    joblib.dump(feature_info.le_dict, output_dir / "label_encoders.pkl")
+    joblib.dump(best_model, model_output_dir / "best_fuel_model.pkl")
+    joblib.dump(feature_info.feature_cols, model_output_dir / "feature_cols.pkl")
+    joblib.dump(feature_info.le_dict, model_output_dir / "label_encoders.pkl")
 
     # Save scaler if used
     if feature_info.scaler is not None:
-        joblib.dump(feature_info.scaler, output_dir / "feature_scaler.pkl")
+        joblib.dump(feature_info.scaler, model_output_dir / "feature_scaler.pkl")
+
+    # Save configuration
+    conf.save_to_toml(model_output_dir / "config.toml")
+
+    if conf.output.save_cv_results:
+        (model_output_dir / "cv_results.json").write_text(
+            json.dumps(
+                {k: v.to_dict() for k, v in results.items()},
+                indent=4,
+                skipkeys=True,
+            )
+        )
 
     print(f"Best model: {best_model_name}")
     print(f"Best RMSE: {results[best_model_name].rmse:.2f}")
     print(
         "Model artifacts saved to {paths}".format(
-            paths=", ".join((str(p.relative_to(output_dir.parent)) for p in output_dir.glob("*.pkl")))
+            paths=", ".join((str(p.relative_to(conf.output.data_dir.parent)) for p in model_output_dir.glob("*.pkl")))
         )
     )
 

@@ -7,7 +7,7 @@ import pandas as pd
 from geopy.distance import great_circle
 from tqdm import tqdm
 
-from .icao_methodology import calculate_gcd_correction_factor, is_outlier
+from . import config, icao_methodology
 
 
 class DistanceFeatures(NamedTuple):
@@ -60,7 +60,7 @@ def calculate_gcd(latitude: pd.Series, longitude: pd.Series, altitude: pd.Series
 
     return DistanceFeatures(
         actual_flight_distance=np.float64(
-            calculate_gcd_correction_factor(total_ground_distance) * total_ground_distance
+            icao_methodology.calculate_gcd_correction_factor(total_ground_distance) * total_ground_distance
         ),
         altitude_change=np.float64(total_altitude_change),
         ground_distance=np.float64(total_ground_distance),
@@ -72,6 +72,7 @@ def create_features_from_dataframe(
     df: pd.DataFrame,
     flightlist_df: pd.DataFrame,
     airports_df: pd.DataFrame,
+    conf: config.ModelConfig,
     trajectory_df_func: Callable[[str], pd.DataFrame | None] | None,
     outlier_validation_df: pd.DataFrame | None,
     include_target: bool = True,
@@ -90,6 +91,7 @@ def create_features_from_dataframe(
             trajectory_df=trajectory_df_func(row["flight_id"]) if trajectory_df_func else None,
             outlier_validation_df=outlier_validation_df,
             fuel_kg=row.get("fuel_kg") if include_target else None,
+            conf=conf,
         )
 
         features_list.append(features)
@@ -106,6 +108,7 @@ def extract_features_for_segment(
     trajectory_df: pd.DataFrame | None,
     outlier_validation_df: pd.DataFrame | None,
     fuel_kg: float | None,
+    conf: config.ModelConfig,
 ) -> Dict[str, Any]:
     """Extract all features for a single flight segment.
 
@@ -116,7 +119,9 @@ def extract_features_for_segment(
         flightlist_df (pd.DataFrame): DataFrame containing flight information
         airports_df (pd.DataFrame): DataFrame containing airport information
         trajectory_df (pd.DataFrame | None): DataFrame containing trajectory data
+        outlier_validation_df (pd.DataFrame | None): DataFrame for outlier validation (if available)
         fuel_kg (float | None): Fuel consumption for the segment (if available)
+        conf (config.ModelConfig): Configuration for feature extraction
 
     Returns:
         Dict[str, Any]: Extracted features
@@ -134,8 +139,9 @@ def extract_features_for_segment(
         return features  # Return only segment features if no flight found
 
     # Extract flight features
-    flight_features = extract_flight_features(flight_row, airports_df)
-    features.update(flight_features)
+    if not conf.features.use_flight_features:
+        flight_features = extract_flight_features(flight_row, airports_df)
+        features.update(flight_features)
 
     # Extract trajectory features
     trajectory_features = extract_trajectory_features(trajectory_df, segment_start, segment_end)
@@ -148,11 +154,12 @@ def extract_features_for_segment(
     ):
         fuel_burn_ratio = fuel_kg / trajectory_features.get("segment_actual_flight_distance", np.nan)
         features["fuel_kg_per_nm"] = fuel_burn_ratio
-        if outlier_validation_df is not None and "aircraft_type" in features:
-            features["outlier"] = is_outlier(
+        if conf.features.outlier_detection and outlier_validation_df is not None and "aircraft_type" in features:
+            features["outlier"] = icao_methodology.is_outlier(
                 aircraft_type=features["aircraft_type"],
                 fuel_kg_per_nm=np.float64(fuel_burn_ratio),
                 validation_df=outlier_validation_df,
+                threshold=conf.features.outlier_threshold,
             )
 
     return features

@@ -105,7 +105,12 @@ def extract_validation_methodology_from_pdf(path: Path) -> pd.DataFrame:
     )
 
 
-def is_outlier(aircraft_type: str, fuel_kg_per_nm: np.float64, validation_df: pd.DataFrame) -> bool:
+def is_outlier(
+    aircraft_type: str,
+    fuel_kg_per_nm: np.float64,
+    validation_df: pd.DataFrame,
+    threshold: float = 2.0,
+) -> bool:
     """
     Check if a given fuel consumption value is an outlier for the specified aircraft type.
 
@@ -133,4 +138,4 @@ def is_outlier(aircraft_type: str, fuel_kg_per_nm: np.float64, validation_df: pd
     if pd.isna(std) or std == 0:
         return False
 
-    return abs(fuel_kg_per_nm - mean) > 2 * std
+    return abs(fuel_kg_per_nm - mean) > threshold * std
