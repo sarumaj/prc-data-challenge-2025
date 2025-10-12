@@ -201,6 +201,43 @@ The current implementation uses GridSearchCV for hyperparameter tuning. Consider
 alternatives like RandomizedSearchCV or Bayesian optimization for larger
 parameter spaces.
 
+#### Dynamic model parameter grids
+
+Model hyperparameter grids are configured in `config.toml` under
+`[model_parameters.<ModelName>]`. Each supported model has its own subsection
+with lists of candidate values. The training pipeline converts these into the
+format expected by `GridSearchCV` and applies them during model selection.
+
+Supported subsection names (keys in `config.toml`):
+
+- `RandomForest`
+- `GradientBoosting`
+- `XGBoost`
+- `LightGBM`
+- `CatBoost`
+- `KerasRegressor`
+
+Example (partial `config.toml`):
+
+```toml
+[model_parameters.RandomForest]
+n_estimators = [50, 100]
+max_depth = [10, 15, "null"]
+min_samples_split = [2, 5]
+
+[model_parameters.LightGBM]
+n_estimators = [50, 100]
+learning_rate = [0.05, 0.1]
+```
+
+The string value `"null"` (or any case-insensitive variant) in lists is
+interpreted as Python `None` by the configuration loader. This lets you
+express options like `max_depth = None` without changing the TOML parser.
+
+For Keras models (`KerasRegressor`) you can provide lists for `hidden_layers`,
+`dropout_rate`, `batch_size`, etc. Values are passed to the scikeras
+wrapper which maps them into the model constructor.
+
 ### Data Preprocessing
 
 The preprocessing pipeline includes:
@@ -302,9 +339,7 @@ Configuration
 - `features.outlier_threshold` (float): multiplier for the standard
   deviation used to detect outliers (default 2.0)
 
-Regenerating the validation table from the PDF
-
-- Use the helper to extract the ICAO table programmatically:
+You can use the helper to extract the ICAO table programmatically:
 
 ```python
 from pathlib import Path
@@ -316,13 +351,12 @@ validation_df = extract_validation_methodology_from_pdf(pdf)
 validation_df.to_parquet('data/icao_validation.parquet', index=False)
 ```
 
-Notes and caveats
+If an aircraft type is not present in the ICAO table or the std is missing
+/ zero, the code conservatively does not mark the record as an outlier.
 
-- If an aircraft type is not present in the ICAO table or the std is missing
-  / zero, the code conservatively does not mark the record as an outlier.
-- The PDF parser uses `pymupdf`; extraction may require manual review for
-  complex table layouts. The repository includes the original PDF for
-  reproducibility.
+The PDF parser uses `pymupdf`; extraction may require manual review for
+complex table layouts. The repository includes the original PDF for
+reproducibility.
 
 ### Preventing zero predictions (minimum-positive-target clipping)
 
@@ -331,30 +365,19 @@ from the training targets to avoid zero (or otherwise implausibly low)
 predictions at inference time. This helps in cases where the model may output
 zeros for some records due to extrapolation, missing features, or model bias.
 
-What is saved
-
-artifacts in the model directory (for example
+Some artifacts are being saved in the model directory (for example
 `submissions/model_v1/target_min_positive.pkl`). It contains a single
 floating point number: the minimum strictly positive target value observed
 in the training labels (or a small epsilon fallback when no positive value
 is available).
 
-How it's used at prediction time
+The artifact `submissions/model_v{N}/target_min_positive.pkl` is used as follows:
+If present, all predictions are clipped to be no less than this value.
+If the artifact is missing (for example because the training set contained
+no positive targets and no percentile was configured), no clipping is applied
+and raw model outputs are used.
 
-`submissions/model_v{N}/target_min_positive.pkl`. If present, all
-predictions are clipped to be no less than this value. If the artifact is
-missing (for example because the training set contained no positive targets
-and no percentile was configured), no clipping is applied and raw model
-outputs are used.
-
-Files involved
-
-`target_min_positive.pkl` artifact when `save_best_model_artifacts` runs.
-available) and enforces the lower bound on the generated predictions.
-
-Tuning the safeguard
-
-If you find it too small or too large for your application, override it by
+If you find the safeguard too small or too large for your application, override it by
 replacing the `target_min_positive.pkl` value with a custom float (for
 example `5.0`) or modify `predict.py` to apply a different clipping rule.
 
@@ -379,7 +402,6 @@ Config example (add to `config.toml` under `[features]`):
 
 ```toml
 [features]
-...
 target_transform = "log1p"
 ```
 
@@ -402,7 +424,6 @@ Example:
 
 ```toml
 [features]
-...
 target_floor_percentile = 1.0
 ```
 
