@@ -7,145 +7,53 @@ import argparse
 import hashlib
 import json
 import os
-import sys
 from io import StringIO
 from pathlib import Path
-from typing import Optional
+from typing import List
 from urllib.parse import urlparse
 
 import dotenv
 from minio import Minio
 from tqdm import tqdm
 
-if __name__ == "__main__":
-    (
-        lambda path: dotenv.load_dotenv(
-            stream=(
-                StringIO(
-                    "\n".join(
-                        line
-                        for line in (
-                            (
-                                f"MINIO_ENDPOINT={urlparse(v).hostname}"
-                                if k == "url"
-                                else (
-                                    f"MINIO_ACCESS_KEY={v}"
-                                    if k == "accessKey"
-                                    else ("MINIO_SECRET_KEY={v}" if k == "secretKey" else None)
-                                )
-                            )
-                            for d in (json.loads(path.read_text()),)
-                            for k, v in d.items()
-                            if isinstance(d, dict)
-                        )
-                        if line
-                    )
-                    + "\n"
-                )
-                if path is not None
-                else None
-            )
-        )
-    )(
-        next(
-            filter(
-                lambda p: p.exists(),
-                (
-                    Path("credentials.json"),
-                    Path.home() / "credentials.json",
-                    Path.home() / ".config" / "credentials.json",
-                ),
-            ),
-            None,
-        )
-    )
 
+class MinioClient(Minio):
+    """MinIO client wrapper"""
 
-def parse_args() -> argparse.Namespace:
-    common_parser = argparse.ArgumentParser(
-        description="MinIO client for downloading and uploading data",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-    )
-    common_parser.add_argument(
-        "--endpoint",
-        type=str,
-        default=os.environ.get("MINIO_ENDPOINT", "s3.opensky-network.org"),
-        help="MinIO endpoint",
-    )
-    common_parser.add_argument(
-        "--access-key", type=str, default=os.environ.get("MINIO_ACCESS_KEY"), help="MinIO access key"
-    )
-    common_parser.add_argument(
-        "--secret-key", type=str, default=os.environ.get("MINIO_SECRET_KEY"), help="MinIO secret key"
-    )
-    common_parser.add_argument(
-        "--insecure", action="store_true", help="Use insecure HTTP (no TLS) to connect to the endpoint"
-    )
+    def __init__(self):
+        """MinIO client wrapper"""
+        self._load_env_file()
+        self._parse_args()
 
-    subparsers = common_parser.add_subparsers(dest="command", required=True, metavar="command")
+        if self.args.access_key is None or self.args.secret_key is None:
+            print("MINIO access/secret key not provided; attempting anonymous access")
 
-    downloader = subparsers.add_parser("download", help="Download data from MinIO bucket")
-    downloader.add_argument("--bucket", type=str, default="prc-2025-datasets", help="Name of the MinIO bucket")
-    downloader.add_argument(
-        "--download-path",
-        type=Path,
-        default=Path("data"),
-        help="Path to download the data into",
-    )
-
-    uploader = subparsers.add_parser("upload", help="Upload data to MinIO bucket")
-    uploader.add_argument("--bucket", type=str, default="prc-2025-zestful-volcano", help="Name of the MinIO bucket")
-    uploader.add_argument(
-        "--upload-path",
-        type=Path,
-        default=Path("submissions"),
-        help="Path to upload the data from",
-    )
-    uploader.add_argument(
-        "--glob-pattern", type=str, default="zestful-volcano-v*.parquet", help="Glob pattern to match files for upload"
-    )
-
-    args = common_parser.parse_args()
-    print(f"Arguments: {args}")
-    return args
-
-
-class Client:
-    def __init__(self, endpoint: str, access_key: Optional[str], secret_key: Optional[str], secure: bool):
-        """MinIO client wrapper
-
-        Args:
-            endpoint (str): MinIO endpoint
-            access_key (Optional[str]): MinIO access key
-            secret_key (Optional[str]): MinIO secret key
-            secure (bool): Use secure connection (TLS)
-        """
-        self.client = Minio(
-            endpoint,
-            access_key=access_key,
-            secret_key=secret_key,
-            secure=secure,
+        super().__init__(
+            self.args.endpoint,
+            access_key=self.args.access_key,
+            secret_key=self.args.secret_key,
+            secure=not self.args.insecure,
         )
 
-    def download(self, download_path: Path, bucket_name: str):
-        """Download data from MinIO bucket
+    def _download(self):
+        """Download data from MinIO bucket"""
 
-        Args:
-            download_path (Path): Path to download the data into
-            bucket_name (str): Name of the MinIO bucket
-        """
+        try:
+            objects = list(self.list_objects(bucket_name=self.args.bucket_name, recursive=True))
+        except Exception as e:
+            print(f"Failed to list objects in bucket '{self.args.bucket_name}': {e}")
+            return
+
+        print(f'Found {len(objects)} objects in bucket "{self.args.bucket_name}"')
 
         downloaded, failed, skipped = 0, 0, 0
-        objects = list(self.client.list_objects(bucket_name=bucket_name, recursive=True))
-        print(f'Found {len(objects)} objects in bucket "{bucket_name}"')
-
         progressbar = tqdm(objects, total=len(objects), desc="Downloading files")
         for obj in progressbar:
             if obj.object_name is None:
                 continue
 
             progressbar.set_description(f'Downloading file: "{obj.object_name}"')
-            dest = download_path / obj.object_name
+            dest = Path(self.args.download_path) / obj.object_name
             if dest.exists():
                 algo, checksum = None, None
                 if obj.etag is not None:
@@ -167,7 +75,7 @@ class Client:
 
             try:
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                self.client.fget_object(
+                self.fget_object(
                     bucket_name=obj.bucket_name,
                     object_name=obj.object_name,
                     file_path=str(dest.absolute()),
@@ -180,16 +88,10 @@ class Client:
 
         print(f"Finished. Downloaded={downloaded:,d}, failed={failed:,d}, skipped={skipped:,d}.")
 
-    def upload(self, upload_path: Path, bucket_name: str, glob_pattern: str):
-        """Upload data to MinIO bucket
-
-        Args:
-            upload_path (Path): Path to upload the data from
-            bucket_name (str): Name of the MinIO bucket
-            glob_pattern (str): Glob pattern to match files for upload
-        """
-        files = list(upload_path.rglob(glob_pattern))
-        print(f'Found {len(files)} files matching pattern "{glob_pattern}" in "{upload_path}"')
+    def _upload(self):
+        """Upload data to MinIO bucket"""
+        files = list(Path(self.args.upload_path).rglob(self.args.glob_pattern))
+        print(f'Found {len(files)} files matching pattern "{self.args.glob_pattern}" in "{self.args.upload_path}"')
 
         uploaded, failed = 0, 0
         progressbar = tqdm(files, total=len(files), desc="Uploading files")
@@ -197,11 +99,10 @@ class Client:
             if not file_path.is_file():
                 continue
 
-            progressbar.set_description(f'Uploading file: "{file_path.relative_to(upload_path)}"')
-
             try:
-                self.client.fput_object(
-                    bucket_name=bucket_name,
+                # Use a TqdmProgress instance for upload progress (shows B/s).
+                self.fput_object(
+                    bucket_name=self.args.bucket_name,
                     object_name=file_path.name,
                     file_path=str(file_path.resolve()),
                 )
@@ -213,36 +114,120 @@ class Client:
 
         print(f"Upload complete. Uploaded={uploaded:,d}, failed={failed:,d}.")
 
+    def _load_env_file(self):
+        """Load environment variables from a .env file or credentials.json file"""
+        result = dotenv.find_dotenv("credentials.json", usecwd=True)
+        if not result:
+            dotenv.load_dotenv()
+            return
+
+        credentials = json.loads(Path(result).read_text())
+        if not isinstance(credentials, dict):
+            dotenv.load_dotenv()
+            return
+
+        lines: List[str] = []
+        if "url" in credentials:
+            lines.append(f"MINIO_ENDPOINT={urlparse(credentials['url']).hostname}")
+        if "accessKey" in credentials:
+            lines.append(f"MINIO_ACCESS_KEY={credentials['accessKey']}")
+        if "secretKey" in credentials:
+            lines.append(f"MINIO_SECRET_KEY={credentials['secretKey']}")
+
+        dotenv.load_dotenv(stream=StringIO("\n".join(lines) + "\n"))
+
+    def _parse_args(self):
+        """Parse command-line arguments
+
+        Returns:
+            argparse.Namespace: Parsed arguments
+        """
+        # Create a small parent parser that only contains the global options. We set
+        # add_help=False so argparse doesn't add the -h/--help in the parent (the
+        # main parser will provide help). This lets us reuse just the global
+        # options for each subparser without copying the subparsers themselves.
+        parent_parser = argparse.ArgumentParser(add_help=False)
+        parent_group = parent_parser.add_argument_group("global options")
+        parent_group.add_argument(
+            "--endpoint",
+            type=str,
+            default=os.environ.get("MINIO_ENDPOINT", "s3.opensky-network.org"),
+            help="MinIO endpoint",
+        )
+        parent_group.add_argument(
+            "--access-key", type=str, default=os.environ.get("MINIO_ACCESS_KEY"), help="MinIO access key"
+        )
+        parent_group.add_argument(
+            "--secret-key", type=str, default=os.environ.get("MINIO_SECRET_KEY"), help="MinIO secret key"
+        )
+        parent_group.add_argument(
+            "--insecure", action="store_true", help="Use insecure HTTP (no TLS) to connect to the endpoint"
+        )
+
+        # Main parser: include the parent so global options are available at the
+        # top level (e.g. `prc-mc --endpoint ... download`). The subparsers will
+        # also include the same parent so the options are available after the
+        # subcommand (e.g. `prc-mc download --endpoint ...`).
+        common_parser = argparse.ArgumentParser(
+            prog="prc-mc",
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            add_help=True,
+            description="MinIO client for downloading and uploading data",
+            parents=[parent_parser],
+        )
+
+        subparsers = common_parser.add_subparsers(dest="command", required=True, help="Sub-command to run")
+
+        downloader = subparsers.add_parser(
+            "download",
+            aliases=["dl", "get", "fetch"],
+            help="Download data from MinIO bucket",
+            conflict_handler="resolve",
+            parents=[parent_parser],
+        )
+        downloader.add_argument("--bucket", type=str, default="prc-2025-datasets", help="Name of the MinIO bucket")
+        downloader.add_argument(
+            "--download-path",
+            type=Path,
+            default=Path("data"),
+            help="Path to download the data into",
+        )
+        downloader.add_argument("--bucket-name", type=str, default="prc-2025-datasets", help="Name of the MinIO bucket")
+        downloader.set_defaults(func=self._download)
+
+        uploader = subparsers.add_parser(
+            "upload",
+            aliases=["up", "put", "send"],
+            help="Upload data to MinIO bucket",
+            conflict_handler="resolve",
+            parents=[parent_parser],
+        )
+        uploader.add_argument("--bucket", type=str, default="prc-2025-zestful-volcano", help="Name of the MinIO bucket")
+        uploader.add_argument(
+            "--upload-path",
+            type=Path,
+            default=Path("submissions"),
+            help="Path to upload the data from",
+        )
+        uploader.add_argument(
+            "--bucket-name", type=str, default="prc-2025-zestful-volcano", help="Name of the MinIO bucket"
+        )
+        uploader.add_argument(
+            "--glob-pattern",
+            type=str,
+            default="zestful-volcano-v*.parquet",
+            help="Glob pattern to match files for upload",
+        )
+        uploader.set_defaults(func=self._upload)
+
+        self.args = common_parser.parse_args()
+
+    def execute(self):
+        """Execute the client based on parsed arguments"""
+        self.args.func()
+
 
 def execute_minio_client():
-    args = parse_args()
-
-    if args.command is None:
-        print("No command specified. Use --help for more information.")
-        sys.exit(1)
-
-    if args.access_key is None or args.secret_key is None:
-        print("MINIO access/secret key not provided; attempting anonymous access")
-
-    try:
-        client = Client(
-            args.endpoint,
-            access_key=args.access_key,
-            secret_key=args.secret_key,
-            secure=not args.insecure,
-        )
-    except Exception as e:
-        print(f"Failed to create MinIO client: {e}")
-        sys.exit(2)
-
-    if args.command == "download":
-        download_root: Path = args.download_path
-        client.download(download_path=download_root, bucket_name=args.bucket)
-
-    elif args.command == "upload":
-        upload_root: Path = args.upload_path
-        client.upload(upload_path=upload_root, bucket_name=args.bucket, glob_pattern=args.glob_pattern)
-
-    else:
-        print(f"Unknown command: {args.command}")
-        sys.exit(1)
+    """Execute the MinIO client"""
+    client = MinioClient()
+    client.execute()
