@@ -1,6 +1,10 @@
+"""Utility functions for exploring and inspecting pandas DataFrames."""
+
 # pyright: basic
+from typing import Any, List
+
 import pandas as pd
-from IPython.display import DisplayHandle, display
+from IPython.display import DisplayHandle, display  # pyright: ignore[reportUnknownVariableType]
 
 
 def inspect_df(df: pd.DataFrame) -> DisplayHandle | None:
@@ -11,12 +15,8 @@ def inspect_df(df: pd.DataFrame) -> DisplayHandle | None:
     print(f"DataFrame missing values:\n{df.isnull().sum()}", end="\n\n")
     print(f"DataFrame memory usage:\n{df.memory_usage(deep=True)}", end="\n\n")
     numerical_cols = df.select_dtypes(include=["number"]).columns
-    displays = []
+    displays: List[Any] = []
     if len(numerical_cols) > 1:
-        displays.append(
-            df.loc[:, [*numerical_cols]]
-            .corr()  # pyright: ignore[reportCallIssue]
-            .style.background_gradient(cmap="coolwarm")
-        )
+        displays.append(df.loc[:, [*numerical_cols]].corr().style.background_gradient(cmap="coolwarm"))
     displays.append(df.head())
     return display(*displays)

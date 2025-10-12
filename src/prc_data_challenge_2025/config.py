@@ -1,12 +1,15 @@
+"""This module defines configuration classes for the PRC Data Challenge 2025 project,
+including model parameters, training settings, feature engineering options, and I/O paths."""
+
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Literal, TypeAlias
+from typing import Any, Dict, List, Literal, Optional, TypeAlias
 
 import tomli
 import tomli_w
 from IPython.display import JSON, DisplayHandle
 from IPython.display import display as ipy_display  # pyright: ignore[reportUnknownVariableType]
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 Params: TypeAlias = Dict[str, List[Any]]
 
@@ -75,6 +78,29 @@ class FeatureConfig(BaseModel):
     outlier_detection: bool = Field(default=True, description="Enable outlier detection")
     outlier_threshold: float = Field(default=2.0, ge=1.0, le=5.0, description="Outlier detection threshold")
     use_flight_features: bool = Field(default=True, description="Include flight-related features")
+    # Target transform to apply during training. 'none' = train on raw target,
+    # 'log1p' = train on np.log1p(target) and inverse-transform predictions.
+    target_transform: Literal["none", "log1p"] = Field(
+        default="none",
+        description='Target transform to use for training/inference: "none" or "log1p"',
+    )
+    # If set, use this percentile of the strictly-positive training targets
+    # as the floor for predictions (value between 0 and 100). When `null` or
+    # not set, the strict minimum positive target is used instead.
+    target_floor_percentile: Optional[float] = Field(
+        default=None,
+        ge=0.0,
+        le=100.0,
+        description="Percentile (0-100) of positive training targets to use as prediction floor",
+    )
+
+    @field_validator("target_floor_percentile", mode="before")
+    @classmethod
+    def validate_target_floor_percentile(cls, v: Any) -> Any:
+        """Convert 'none' or 'null' strings to None"""
+        if v in ("null", "none"):
+            return None
+        return v
 
 
 class SelectionConfig(BaseModel):
@@ -107,17 +133,17 @@ class ModelConfig(BaseModel):
         """Load configuration from TOML file"""
         if not config_path.exists():
             print(f"⚠️ Config file not found: {config_path}. Using default configuration.")
-            return cls()
+            return ModelConfig()
 
         try:
             config_data = tomli.loads(config_path.read_text())
             print(
                 f"✅ Configuration loaded from: {config_path.relative_to(Path.cwd()) if config_path.is_relative_to(Path.cwd()) else config_path}"
             )
-            return cls(**config_data)
+            return ModelConfig(**config_data)
         except Exception as e:
             print(f"⚠️ Error loading config file: {e}. Using default configuration.")
-            return cls()
+            return ModelConfig()
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for compatibility with existing code"""
@@ -155,7 +181,7 @@ class ModelConfig(BaseModel):
             ]
         return obj
 
-    def save_to_toml(self, output_path: Path) -> None:
+    def save_to_toml(self, output_path: Path):
         """Save current configuration to a TOML file"""
         try:
             output_path.write_text(tomli_w.dumps(self.serialize(self.model_dump(mode="python"))))

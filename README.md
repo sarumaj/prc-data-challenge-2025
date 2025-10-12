@@ -12,7 +12,7 @@ A Python project for machine learning with Apache Parquet data for the
 
 ### Prerequisites
 
-- Python 3.9 or higher
+- Python 3.11 or higher
 - pip (Python package installer)
 
 ### Installation
@@ -25,21 +25,27 @@ A Python project for machine learning with Apache Parquet data for the
    git lfs pull
    ```
 
-2. Download data from
-   [Datasets](https://s3-console.opensky-network.org/browser/prc-2025-datasets)
-   into [data](data) directory
-
-3. Create a virtual environment (recommended)
+2. Create a virtual environment (recommended)
 
    ```bash
    python -m venv venv
    source venv/bin/activate  # On Windows: venv\Scripts\Activate.ps1
    ```
 
-4. Install the package in development mode
+3. Install the package in development mode
 
    ```bash
    pip install -e .
+   ```
+
+4. Download data from
+   [Datasets](https://s3-console.opensky-network.org/browser/prc-2025-datasets)
+   into [data](data) directory
+
+   Either download manually from the web console or use the command:
+
+   ```bash
+   prc-mc --access-key YOUR_ACCESS_KEY --secret-key YOUR_SECRET_KEY download
    ```
 
 5. Verify or set parameters in [config.toml](config.toml)
@@ -52,6 +58,12 @@ A Python project for machine learning with Apache Parquet data for the
 
 7. Upload submission file to
    [Submissions](https://s3-console.opensky-network.org/browser/prc-2025-zestful-volcano)
+
+   Either upload manually via the web console or use command
+
+   ```bash
+   prc-mc --access-key YOUR_ACCESS_KEY --secret-key YOUR_SECRET_KEY upload
+   ```
 
 ### Optional: GPU Acceleration
 
@@ -69,7 +81,7 @@ data/
 ├── fuel_train.parquet            # Training fuel consumption data
 ├── flightlist_train.parquet      # Training flight information
 ├── fuel_rank_submission.parquet  # Evaluation fuel data
-├── flight_list_rank.parquet      # Evaluation flight information
+├── flightlist_rank.parquet      # Evaluation flight information
 ├── flights_train/                # Training trajectory data
 │   └── ${flight_id}.parquet
 ├── flights_rank/                 # Evaluation trajectory data
@@ -170,6 +182,10 @@ The feature extraction process includes:
 - [`model.py`](src/prc_data_challenge_2025/model.py) - Model training and evaluation
 - [`predict.py`](src/prc_data_challenge_2025/predict.py) - Prediction generation
   for submissions
+- [`config.py`](src/prc_data_challenge_2025/config.py) - Configuration model,
+  defaults and TOML load/save helpers
+- [`icao_methodology.py`](src/prc_data_challenge_2025/icao_methodology.py) -
+  Outlier detection and ICAO methodology helpers used by feature extraction
 
 ## Customization
 
@@ -194,6 +210,53 @@ The preprocessing pipeline includes:
 - Optional feature scaling with StandardScaler
 - Automatic feature column selection and validation
 
+### Configuration options
+
+Configuration is managed via `config.toml`. Below are the main sections and
+important fields you may want to change:
+
+- `[training]`
+
+  - `test_size` (float): fraction of data reserved for the test split
+  - `random_state` (int): seed for reproducibility
+  - `cv_folds` (int): cross-validation folds
+  - `time_series_splits` (int): number of time-series CV splits used in GridSearchCV
+
+- `[features]`
+
+  - `use_scaling` (bool): enable StandardScaler preprocessing
+  - `outlier_detection` (bool): enable ICAO-based outlier checks
+  - `use_flight_features` (bool): include flight-level metadata features
+  - `target_transform` ("none" | "log1p"): whether to train on a log1p-transformed target
+  - `target_floor_percentile` (0-100 | null): optional percentile of positive
+    training targets used as a floor for predictions. If `null` or not set the
+    strict minimum positive target is used (if any). If no positive targets and
+    no percentile configured, no clipping artifact will be saved and no
+    clipping will be applied at prediction time.
+
+- `[io]`
+  - `data_dir` (path): where input and intermediate data is stored
+  - `submission_dir` (path): where model artifacts and submissions are saved
+  - `save_cv_results` (bool): persist CV results to the model directory
+  - `save_predictions` (bool): save generated submission parquet files
+
+Example (partial `config.toml`):
+
+```toml
+[features]
+use_scaling = true
+outlier_detection = true
+target_transform = "log1p"
+target_floor_percentile = "null"
+
+[io]
+submission_dir = "submissions"
+model_version = 1
+```
+
+After changing `config.toml`, re-run the training pipeline so saved artifacts
+reflect the chosen settings.
+
 ## Additional information
 
 - **Missing trajectory files**: Some flight IDs may not have corresponding
@@ -201,6 +264,151 @@ The preprocessing pipeline includes:
 - **Memory usage**: Large datasets may require sufficient RAM (3GB+ recommended)
 - **GPU acceleration**: cuML extension is optional and requires NVIDIA GPU with
   CUDA support
+
+### ICAO-based outlier detection
+
+The feature engineering pipeline integrates an outlier detection step based on
+the ICAO Carbon Emissions Calculator methodology. This is used to flag
+segments with implausible fuel burn per nautical mile (kg/nm) relative to
+representative aircraft statistics from the ICAO table.
+
+Key implementation points
+
+- File: `src/prc_data_challenge_2025/icao_methodology.py`
+  - `extract_validation_methodology_from_pdf(path: Path) -> pd.DataFrame`
+    - Parses the ICAO PDF (included at `data/Methodology ICAO Carbon Emissions Calculator_v13_Final.pdf`) and
+      returns a DataFrame with per-aircraft statistics: mean, std, min, max
+      fuel_kg_per_nm.
+  - `is_outlier(aircraft_type: str, fuel_kg_per_nm: float, validation_df: pd.DataFrame, threshold: float = 2.0) -> bool`
+    - Returns True when the segment's `fuel_kg_per_nm` deviates from the
+      ICAO mean by more than `threshold * std`.
+  - `calculate_gcd_correction_factor(distance_nm: float) -> float`
+    - Small helper used when computing corrected distances from the
+      ICAO methodology.
+
+How it's applied
+
+- During feature extraction (`feature_extraction.py`) the pipeline computes
+  `fuel_kg_per_nm = fuel_kg / segment_actual_flight_distance` when both
+  values are available. If `conf.features.outlier_detection` is True and a
+  validation DataFrame is supplied (via the `outlier_validation_df` argument
+  to `create_features_from_dataframe`), the pipeline calls
+  `icao_methodology.is_outlier(...)` and marks the record with an `outlier`
+  boolean flag.
+
+Configuration
+
+- `features.outlier_detection` (bool): enable or disable ICAO outlier checks
+- `features.outlier_threshold` (float): multiplier for the standard
+  deviation used to detect outliers (default 2.0)
+
+Regenerating the validation table from the PDF
+
+- Use the helper to extract the ICAO table programmatically:
+
+```python
+from pathlib import Path
+from prc_data_challenge_2025.icao_methodology import extract_validation_methodology_from_pdf
+
+pdf = Path('data') / 'Methodology ICAO Carbon Emissions Calculator_v13_Final.pdf'
+validation_df = extract_validation_methodology_from_pdf(pdf)
+# Save validation_df as parquet/csv and pass it to feature creation
+validation_df.to_parquet('data/icao_validation.parquet', index=False)
+```
+
+Notes and caveats
+
+- If an aircraft type is not present in the ICAO table or the std is missing
+  / zero, the code conservatively does not mark the record as an outlier.
+- The PDF parser uses `pymupdf`; extraction may require manual review for
+  complex table layouts. The repository includes the original PDF for
+  reproducibility.
+
+### Preventing zero predictions (minimum-positive-target clipping)
+
+When training the model we compute and save a small safeguard value derived
+from the training targets to avoid zero (or otherwise implausibly low)
+predictions at inference time. This helps in cases where the model may output
+zeros for some records due to extrapolation, missing features, or model bias.
+
+What is saved
+
+artifacts in the model directory (for example
+`submissions/model_v1/target_min_positive.pkl`). It contains a single
+floating point number: the minimum strictly positive target value observed
+in the training labels (or a small epsilon fallback when no positive value
+is available).
+
+How it's used at prediction time
+
+`submissions/model_v{N}/target_min_positive.pkl`. If present, all
+predictions are clipped to be no less than this value. If the artifact is
+missing (for example because the training set contained no positive targets
+and no percentile was configured), no clipping is applied and raw model
+outputs are used.
+
+Files involved
+
+`target_min_positive.pkl` artifact when `save_best_model_artifacts` runs.
+available) and enforces the lower bound on the generated predictions.
+
+Tuning the safeguard
+
+If you find it too small or too large for your application, override it by
+replacing the `target_min_positive.pkl` value with a custom float (for
+example `5.0`) or modify `predict.py` to apply a different clipping rule.
+
+This approach is intentionally conservative and non-invasive: it does not
+change model training or evaluation metrics, only the final reported/persisted
+predictions, providing a practical safeguard for submission generation.
+
+### Using a log1p target transform (recommended)
+
+You can train models on a log-transformed target to enforce positive
+predictions after exponentiation. The project supports a simple built-in
+option: set `target_transform = "log1p"` under the `[features]` section of
+`config.toml` and retrain. The pipeline will:
+
+- Transform targets before training: `y_train_trans = np.log1p(y_train)`
+- Train models on the transformed target (GridSearchCV / CV run on transformed space)
+- Save transform metadata as `target_transform.pkl` next to model artifacts
+- At prediction time, inverse-transform model outputs with `np.expm1(...)`
+  before any final clipping.
+
+Config example (add to `config.toml` under `[features]`):
+
+```toml
+[features]
+...
+target_transform = "log1p"
+```
+
+- Metrics (RMSE/MAE) are computed on the original target scale by
+  inverse-transforming predictions during evaluation. This keeps model
+  selection consistent with submission scoring.
+- We use `log1p` (not plain `log`) because training targets may include zeros.
+- Keep the `target_min_positive.pkl` clipping as a final safety net; after
+  using `log1p` it should be used rarely.
+
+If you'd like, I can add an opt-in `target_floor_percentile` config option
+that uses a percentile (e.g., 1st percentile) of positive training targets
+instead of the strict minimum to avoid floors driven by single outliers.
+
+You can set `target_floor_percentile` in `config.toml` under the `[features]`
+section to use a percentile of positive training targets as the prediction
+floor. This helps avoid extremely small floors caused by single outliers.
+
+Example:
+
+```toml
+[features]
+...
+target_floor_percentile = 1.0
+```
+
+If `target_floor_percentile` is omitted or set to `null`, the pipeline uses
+the strict minimum positive training target as the floor (or a small epsilon if
+no positive targets exist).
 
 ## License
 

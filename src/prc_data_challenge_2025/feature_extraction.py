@@ -1,5 +1,6 @@
-# pyright: basic
+"""Feature extraction utilities for flight data analysis."""
 
+# pyright: basic
 from typing import Any, Callable, Dict, List, NamedTuple
 
 import numpy as np

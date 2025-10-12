@@ -208,5 +208,5 @@ __marimo__/
 
 # Catboost info
 catboost_info/
-
+credentials.json
 data/**/*.parquet

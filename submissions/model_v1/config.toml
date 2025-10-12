@@ -1,0 +1,186 @@
+[model_parameters.RandomForest]
+n_estimators = [
+    50,
+    100,
+]
+max_depth = [
+    10,
+    15,
+    "null",
+]
+min_samples_split = [
+    2,
+    5,
+]
+min_samples_leaf = [
+    1,
+    2,
+]
+criterion = [
+    "friedman_mse",
+]
+
+[model_parameters.GradientBoosting]
+n_estimators = [
+    50,
+    100,
+]
+learning_rate = [
+    0.1,
+]
+max_depth = [
+    3,
+    5,
+    8,
+]
+criterion = [
+    "friedman_mse",
+]
+loss = [
+    "squared_error",
+]
+
+[model_parameters.XGBoost]
+n_estimators = [
+    50,
+    100,
+]
+learning_rate = [
+    0.1,
+]
+max_depth = [
+    3,
+    5,
+    8,
+]
+eval_metric = [
+    "rmse",
+]
+
+[model_parameters.LightGBM]
+n_estimators = [
+    50,
+    100,
+]
+learning_rate = [
+    0.05,
+    0.1,
+]
+num_leaves = [
+    31,
+    63,
+]
+max_depth = [
+    -1,
+    6,
+    10,
+]
+min_child_samples = [
+    20,
+    50,
+]
+min_split_gain = [
+    0.0,
+]
+feature_fraction = [
+    0.8,
+    1.0,
+]
+bagging_fraction = [
+    0.8,
+    1.0,
+]
+reg_alpha = [
+    0.0,
+    0.1,
+]
+reg_lambda = [
+    0.0,
+    0.1,
+]
+metric = [
+    "rmse",
+]
+
+[model_parameters.CatBoost]
+iterations = [
+    100,
+    200,
+]
+learning_rate = [
+    0.1,
+]
+depth = [
+    3,
+    5,
+    8,
+]
+loss_function = [
+    "RMSE",
+]
+
+[model_parameters.KerasRegressor]
+hidden_layers = [
+    [
+        64,
+        32,
+    ],
+    [
+        128,
+        64,
+        32,
+    ],
+]
+dropout_rate = [
+    0.2,
+    0.5,
+]
+batch_size = [
+    32,
+    64,
+]
+epochs = [
+    50,
+    100,
+]
+optimizer = [
+    "adam",
+    "rmsprop",
+]
+loss = [
+    "mse",
+]
+metrics = [
+    [
+        "mse",
+    ],
+]
+
+[training]
+test_size = 0.2
+random_state = 42
+cv_folds = 5
+time_series_splits = 3
+scoring = "neg_root_mean_squared_error"
+n_jobs = -1
+verbose = 2
+early_stopping_patience = 10
+validation_split = 0.2
+
+[features]
+use_scaling = true
+outlier_detection = true
+outlier_threshold = 2.0
+use_flight_features = false
+target_transform = "log1p"
+target_floor_percentile = "null"
+
+[selection]
+primary_metric = "rmse"
+
+[io]
+data_dir = "data"
+submission_dir = "submissions"
+save_cv_results = true
+save_predictions = true
+model_version = 1

@@ -1,7 +1,8 @@
+"""Model training and evaluation functions for the PRC Data Challenge 2025."""
+
 # pyright: basic
 
 import json
-from enum import Enum
 from functools import partial
 from typing import Any, Dict, Generator, List, NamedTuple, TypeAlias
 
@@ -11,7 +12,6 @@ import keras
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
-import tensorflow as tf
 import xgboost as xgb
 from scikeras.wrappers import KerasRegressor
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
@@ -21,11 +21,6 @@ from sklearn.preprocessing import LabelEncoder, StandardScaler
 from tqdm import tqdm
 
 from . import config, preprocessing
-
-gpus = tf.config.list_physical_devices("GPU")
-if gpus:
-    for gpu in gpus:
-        tf.config.experimental.set_memory_growth(gpu, True)
 
 
 class FeatureInfo(NamedTuple):
@@ -153,9 +148,15 @@ def train_model(
     Returns:
         ModelResult: Training result for the specified model
     """
+
+    if y is not None and conf.features.target_transform == "log1p":
+        y_transformed = np.log1p(y.copy())
+    else:
+        y_transformed = y
+
     X_train, X_test, y_train, y_test = train_test_split(
         X,
-        y,
+        y_transformed,
         test_size=conf.training.test_size,
         random_state=conf.training.random_state,
     )
@@ -226,21 +227,43 @@ def train_model(
     grid.fit(X_train, y_train)
     best_model = grid.best_estimator_
 
-    # Predictions
-    y_pred = best_model.predict(X_test)
+    y_pred_trans = best_model.predict(X_test)
+    if conf.features.target_transform == "log1p" and y_test is not None:
+        y_test_orig = np.expm1(y_test)
+        y_pred_orig = np.expm1(y_pred_trans)
+    else:
+        y_test_orig = y_test
+        y_pred_orig = y_pred_trans
 
-    # Metrics
-    rmse = np.sqrt(mean_squared_error(y_test, y_pred))
-    mae = mean_absolute_error(y_test, y_pred)
+    # Metrics computed on original scale
+    rmse = np.sqrt(mean_squared_error(y_test_orig, y_pred_orig))
+    mae = mean_absolute_error(y_test_orig, y_pred_orig)
 
     # Cross-validation
-    cv_scores = cross_val_score(
-        best_model,
-        X_train,
-        y_train,
-        cv=conf.training.cv_folds,
-        scoring=conf.training.scoring,
-    )
+    # Cross-validation scores: when target is transformed, use a wrapper scorer that inverse-transforms predictions
+    if conf.features.target_transform == "log1p":
+        # scoring expects negative RMSE; we define a custom scorer that computes RMSE on original scale
+        def rmse_on_original(estimator, X_val, y_val_transformed):
+            y_pred_t = estimator.predict(X_val)
+            y_pred = np.expm1(y_pred_t)
+            y_true = np.expm1(y_val_transformed)
+            return -np.sqrt(mean_squared_error(y_true, y_pred))
+
+        cv_scores = cross_val_score(
+            best_model,
+            X_train,
+            y_train,
+            cv=conf.training.cv_folds,
+            scoring=rmse_on_original,
+        )
+    else:
+        cv_scores = cross_val_score(
+            best_model,
+            X_train,
+            y_train,
+            cv=conf.training.cv_folds,
+            scoring=conf.training.scoring,
+        )
 
     # Get feature importances
     feature_importances = None
@@ -412,9 +435,36 @@ def save_best_model_artifacts(
     joblib.dump(feature_info.feature_cols, model_output_dir / "feature_cols.pkl")
     joblib.dump(feature_info.le_dict, model_output_dir / "label_encoders.pkl")
 
+    # Compute a sensible floor for predictions and save it. Use configured
+    # percentile of positive targets if set.
+    target_min_positive = None
+    try:
+        if feature_info.y is not None and len(feature_info.y) > 0:
+            positive_vals = feature_info.y[feature_info.y > 0]
+            if positive_vals.size > 0:
+                target_min_positive = float(
+                    np.percentile(positive_vals, conf.features.target_floor_percentile)
+                    if conf.features.target_floor_percentile is not None
+                    else float(positive_vals.min())
+                )
+            elif len(feature_info.y) > 0:
+                target_min_positive = float(feature_info.y.min())
+    except Exception as e:
+        print(f"Warning: could not compute target minimum positive value: {e}")
+
+    if target_min_positive is not None:
+        joblib.dump(target_min_positive, model_output_dir / "target_min_positive.pkl")
+
     # Save scaler if used
     if feature_info.scaler is not None:
         joblib.dump(feature_info.scaler, model_output_dir / "feature_scaler.pkl")
+
+    # Save target transform metadata so prediction code can inverse-transform
+    target_transform = conf.features.target_transform if hasattr(conf.features, "target_transform") else "none"
+    try:
+        joblib.dump(target_transform, model_output_dir / "target_transform.pkl")
+    except Exception:
+        print("Warning: could not save target transform metadata")
 
     # Save configuration
     conf.save_to_toml(model_output_dir / "config.toml")

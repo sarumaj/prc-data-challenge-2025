@@ -1,3 +1,5 @@
+"""Utility functions for ICAO fuel consumption methodology and PDF extraction."""
+
 from pathlib import Path
 from typing import Dict, List
 

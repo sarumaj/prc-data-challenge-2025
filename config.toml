@@ -62,6 +62,8 @@ use_scaling = true
 outlier_detection = true
 outlier_threshold = 2.0
 use_flight_features = false
+target_transform = "log1p"
+target_floor_percentile = "none"
 
 [selection]
 primary_metric = "rmse"

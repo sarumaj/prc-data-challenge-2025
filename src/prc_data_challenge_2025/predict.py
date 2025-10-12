@@ -1,3 +1,5 @@
+"""Functions for generating predictions for submission."""
+
 # pyright: basic
 
 from pathlib import Path
@@ -83,6 +85,29 @@ def generate_predictions(
     # Generate predictions
     predictions = model.predict(X_submission)
 
+    # Try to load minimum positive target value if available
+    target_min_positive = None
+    try:
+        target_min_positive = joblib.load(model_dir / "target_min_positive.pkl")
+        print(f"Loaded minimum positive target value: {target_min_positive}")
+    except Exception as e:
+        print(f"Failed to  minimum positive target value: {e}")
+
+    # Load target transform metadata (if any) and inverse-transform predictions
+    target_transform = "none"
+    try:
+        target_transform = joblib.load(model_dir / "target_transform.pkl")
+        print(f"Loaded target transform metadata: {target_transform}")
+    except Exception as e:
+        print(f"Failed to load target transform metadata: {e}")
+
+    # If model was trained on transformed target, inverse-transform predictions
+    if target_transform == "log1p":
+        try:
+            predictions = np.expm1(predictions)
+        except Exception as e:
+            print(f"Failed to inverse-transform predictions: {e}")
+
     print("Creating submission file...")
     # Create submission file
     result_df = eval_df.copy()
@@ -95,12 +120,12 @@ def generate_predictions(
         print("Warning: No features were created. Setting all predictions to 0.")
         result_df["fuel_kg"] = 0
 
-    # Ensure non-negative predictions
-    result_df["fuel_kg"] = np.maximum(result_df["fuel_kg"], 0)
+    if target_min_positive is not None:
+        result_df["fuel_kg"] = np.maximum(result_df["fuel_kg"], target_min_positive)
 
     # Save submission
     if conf.io.save_predictions:
-        submission_file = conf.io.submission_dir / f"submission_v{conf.io.model_version}.parquet"
+        submission_file = conf.io.submission_dir / f"zestful-volcano-v{conf.io.model_version}.parquet"
         result_df.to_parquet(submission_file, index=False)
 
         print(f"Predictions generated!")

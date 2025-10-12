@@ -1,6 +1,8 @@
+"""Feature preprocessing pipeline for the PRC Data Challenge 2025."""
+
 # pyright: basic
 
-from typing import Dict, Literal, Tuple, TypeAlias
+from typing import Dict, Tuple
 
 import numpy as np
 import pandas as pd
@@ -75,9 +77,7 @@ def encode_categorical_features(
                                 else 0
                             )
 
-                    df[col + "_encoded"] = df[col].apply(
-                        safe_transform  # pyright: ignore[reportCallIssue, reportArgumentType]
-                    )
+                    df[col + "_encoded"] = df[col].apply(safe_transform)
 
     return df, le_dict
 
