@@ -83,10 +83,11 @@ class SelectionConfig(BaseModel):
     primary_metric: Literal["rmse", "mae", "cv_rmse"] = Field(default="rmse", description="Primary selection metric")
 
 
-class OutputConfig(BaseModel):
+class IOConfig(BaseModel):
     """Output configuration"""
 
     data_dir: Path = Field(default=Path("data"), description="Directory to save data files")
+    submission_dir: Path = Field(default=Path("submissions"), description="Directory to save submission files")
     save_cv_results: bool = Field(default=True, description="Save cross-validation results")
     save_predictions: bool = Field(default=True, description="Save prediction results")
     model_version: int = Field(default=1, ge=1, description="Model version number")
@@ -99,7 +100,7 @@ class ModelConfig(BaseModel):
     training: TrainingConfig = Field(default_factory=TrainingConfig)
     features: FeatureConfig = Field(default_factory=FeatureConfig)
     selection: SelectionConfig = Field(default_factory=SelectionConfig)
-    output: OutputConfig = Field(default_factory=OutputConfig)
+    io: IOConfig = Field(default_factory=IOConfig)
 
     @classmethod
     def from_toml(cls, config_path: Path) -> "ModelConfig":

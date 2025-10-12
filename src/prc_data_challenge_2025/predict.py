@@ -29,7 +29,8 @@ def generate_predictions(
     Returns:
         Path to the generated submission file
     """
-    model_dir = conf.output.data_dir / f"model_v{conf.output.model_version}"
+    conf.io.submission_dir.mkdir(parents=True, exist_ok=True)
+    model_dir = conf.io.submission_dir / f"model_v{conf.io.model_version}"
 
     # Load trained model and preprocessing info
     model = joblib.load(model_dir / "best_fuel_model.pkl")
@@ -98,14 +99,14 @@ def generate_predictions(
     result_df["fuel_kg"] = np.maximum(result_df["fuel_kg"], 0)
 
     # Save submission
-    if conf.output.save_predictions:
-        submission_file = conf.output.data_dir / f"submission_v{conf.output.model_version}.parquet"
+    if conf.io.save_predictions:
+        submission_file = conf.io.submission_dir / f"submission_v{conf.io.model_version}.parquet"
         result_df.to_parquet(submission_file, index=False)
 
         print(f"Predictions generated!")
         print(f"Average fuel prediction: {result_df['fuel_kg'].mean():.2f} kg")
         print(f"Min fuel prediction: {result_df['fuel_kg'].min():.2f} kg")
         print(f"Max fuel prediction: {result_df['fuel_kg'].max():.2f} kg")
-        print(f"Submission saved as {submission_file.relative_to(conf.output.data_dir.parent)}")
+        print(f"Submission saved as {submission_file.relative_to(conf.io.submission_dir.parent)}")
 
     return submission_file

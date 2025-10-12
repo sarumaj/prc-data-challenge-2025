@@ -66,8 +66,9 @@ use_flight_features = false
 [selection]
 primary_metric = "rmse"
 
-[output]
+[io]
 data_dir = "data"
+submission_dir = "submissions"
 save_cv_results = true
 save_predictions = true
 model_version = 1

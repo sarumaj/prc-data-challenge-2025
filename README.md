@@ -25,26 +25,33 @@ A Python project for machine learning with Apache Parquet data for the
    git lfs pull
    ```
 
-2. Create a virtual environment (recommended)
+2. Download data from
+   [Datasets](https://s3-console.opensky-network.org/browser/prc-2025-datasets)
+   into [data](data) directory
+
+3. Create a virtual environment (recommended)
 
    ```bash
    python -m venv venv
    source venv/bin/activate  # On Windows: venv\Scripts\Activate.ps1
    ```
 
-3. Install the package in development mode
+4. Install the package in development mode
 
    ```bash
    pip install -e .
    ```
 
-4. Verify or set parameters in [config.toml](config.toml)
+5. Verify or set parameters in [config.toml](config.toml)
 
-5. Execute the main pipeline
+6. Execute the main pipeline
 
    ```bash
    jupyter notebook playbook.ipynb
    ```
+
+7. Upload submission file to
+   [Submissions](https://s3-console.opensky-network.org/browser/prc-2025-zestful-volcano)
 
 ### Optional: GPU Acceleration
 

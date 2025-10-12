@@ -404,7 +404,7 @@ def save_best_model_artifacts(
     best_model = results[best_model_name].model
 
     # Prepare output directory
-    model_output_dir = conf.output.data_dir / f"model_v{conf.output.model_version}"
+    model_output_dir = conf.io.submission_dir / f"model_v{conf.io.model_version}"
     model_output_dir.mkdir(parents=True, exist_ok=True)
 
     # Save model and preprocessing info
@@ -419,7 +419,7 @@ def save_best_model_artifacts(
     # Save configuration
     conf.save_to_toml(model_output_dir / "config.toml")
 
-    if conf.output.save_cv_results:
+    if conf.io.save_cv_results:
         (model_output_dir / "cv_results.json").write_text(
             json.dumps(
                 {k: v.to_dict() for k, v in results.items()},
@@ -432,7 +432,7 @@ def save_best_model_artifacts(
     print(f"Best RMSE: {results[best_model_name].rmse:.2f}")
     print(
         "Model artifacts saved to {paths}".format(
-            paths=", ".join((str(p.relative_to(conf.output.data_dir.parent)) for p in model_output_dir.glob("*.pkl")))
+            paths=", ".join((str(p.relative_to(conf.io.submission_dir.parent)) for p in model_output_dir.glob("*.pkl")))
         )
     )
 
