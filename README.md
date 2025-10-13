@@ -65,6 +65,8 @@ A Python project for machine learning with Apache Parquet data for the
    prc-mc --access-key YOUR_ACCESS_KEY --secret-key YOUR_SECRET_KEY upload
    ```
 
+Caution! `Catboost regressor` might require installation of the Rust runtime (see [instructions](https://rust-lang.github.io/rustup/installation/other.html)).
+
 ### Optional: GPU Acceleration
 
 For improved performance with NVIDIA GPUs, install cuML: [instructions](https://docs.rapids.ai/install/).
