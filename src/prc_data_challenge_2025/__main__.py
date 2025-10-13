@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 import dotenv
 from minio import Minio
+from minio.datatypes import Object
 from tqdm import tqdm
 
 
@@ -35,6 +36,39 @@ class MinioClient(Minio):
             secure=not self.args.insecure,
         )
 
+    def _compare_checksums(self, file_path: Path, object_: Object) -> bool:
+        """Compare local file checksum with MinIO object checksum
+
+        Args:
+            file_path (Path): Path to the local file
+            object_ (Object): MinIO object metadata
+
+        Returns:
+            bool: True if checksums match, False otherwise
+        """
+        if not file_path.exists() or not file_path.is_file():
+            return False
+
+        algo, checksum = None, None
+        if object_.etag is not None:
+            algo, checksum = "md5", object_.etag.strip('"')
+
+        sha256 = (
+            (object_.metadata.get("sha256") or object_.metadata.get("x-amz-meta-sha256")) if object_.metadata else None
+        )
+        if sha256 is not None:
+            algo, checksum = "sha256", sha256
+
+        if algo and checksum:
+            h = hashlib.new(algo)
+            with open(file_path, "rb") as f:
+                for chunk in iter(lambda: f.read(8192), b""):
+                    h.update(chunk)
+
+            return h.hexdigest() == checksum
+
+        return False
+
     def _download(self):
         """Download data from MinIO bucket"""
 
@@ -49,29 +83,14 @@ class MinioClient(Minio):
         downloaded, failed, skipped = 0, 0, 0
         progressbar = tqdm(objects, total=len(objects), desc="Downloading files")
         for obj in progressbar:
-            if obj.object_name is None:
+            if obj.object_name is None or obj.is_dir:
                 continue
 
             progressbar.set_description(f'Downloading file: "{obj.object_name}"')
             dest = Path(self.args.download_path) / obj.object_name
-            if dest.exists():
-                algo, checksum = None, None
-                if obj.etag is not None:
-                    algo, checksum = "md5", obj.etag.strip('"')
-
-                sha256 = (obj.metadata.get("sha256") or obj.metadata.get("x-amz-meta-sha256")) if obj.metadata else None
-                if sha256 is not None:
-                    algo, checksum = "sha256", sha256
-
-                if algo and checksum:
-                    h = hashlib.new(algo)
-                    with open(dest, "rb") as f:
-                        for chunk in iter(lambda: f.read(8192), b""):
-                            h.update(chunk)
-
-                    if h.hexdigest() == checksum:
-                        skipped += 1
-                        continue
+            if self._compare_checksums(dest, obj):
+                skipped += 1
+                continue
 
             try:
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -93,14 +112,27 @@ class MinioClient(Minio):
         files = list(Path(self.args.upload_path).rglob(self.args.glob_pattern))
         print(f'Found {len(files)} files matching pattern "{self.args.glob_pattern}" in "{self.args.upload_path}"')
 
-        uploaded, failed = 0, 0
+        try:
+            object_lookup = {
+                o.object_name: o
+                for o in self.list_objects(bucket_name=self.args.bucket_name)
+                if o.object_name and not o.is_dir
+            }
+        except Exception as e:
+            print(f"Failed to list objects in bucket '{self.args.bucket_name}': {e}")
+            return
+
+        uploaded, failed, skipped = 0, 0, 0
         progressbar = tqdm(files, total=len(files), desc="Uploading files")
         for file_path in progressbar:
             if not file_path.is_file():
                 continue
 
+            if file_path.name in object_lookup and self._compare_checksums(file_path, object_lookup[file_path.name]):
+                skipped += 1
+                continue
+
             try:
-                # Use a TqdmProgress instance for upload progress (shows B/s).
                 self.fput_object(
                     bucket_name=self.args.bucket_name,
                     object_name=file_path.name,
@@ -112,7 +144,7 @@ class MinioClient(Minio):
                 print(f"Failed to upload {file_path}: {e}")
                 failed += 1
 
-        print(f"Upload complete. Uploaded={uploaded:,d}, failed={failed:,d}.")
+        print(f"Upload complete. Uploaded={uploaded:,d}, failed={failed:,d}, skipped={skipped:,d}.")
 
     def _load_env_file(self):
         """Load environment variables from a .env file or credentials.json file"""
@@ -215,7 +247,7 @@ class MinioClient(Minio):
         uploader.add_argument(
             "--glob-pattern",
             type=str,
-            default="zestful-volcano-v*.parquet",
+            default="zestful-volcano_v*.parquet",
             help="Glob pattern to match files for upload",
         )
         uploader.set_defaults(func=self._upload)

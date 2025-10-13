@@ -1,0 +1,121 @@
+{
+    "RandomForest": {
+        "model_name": "RandomForest",
+        "rmse": 129.70407576561678,
+        "mae": 7.955193481976796,
+        "cv_rmse": -113.90291644938603,
+        "cv_std": 40.383018789112086,
+        "best_params": {
+            "n_estimators": 50,
+            "min_samples_split": 5,
+            "min_samples_leaf": 1,
+            "max_depth": 15,
+            "criterion": "friedman_mse"
+        },
+        "feature_importances": {
+            "fuel_kg_per_nm": 0.7643454988671934,
+            "segment_ground_distance": 0.08759629461753811,
+            "flight_duration": 0.07453509180688087,
+            "segment_actual_flight_distance": 0.06205638612656027,
+            "segment_average_altitude": 0.004511328841262077,
+            "aircraft_type_encoded": 0.00219949455790666,
+            "total_distance": 0.0009709147295188706,
+            "total_ground_distance": 0.000956433101476105,
+            "total_elevation_change": 0.0009561905325699326,
+            "destination_encoded": 0.0008799151580753334,
+            "origin_encoded": 0.0007312569449894026,
+            "segment_altitude_change": 0.0002611947160290441
+        }
+    },
+    "GradientBoosting": {
+        "model_name": "GradientBoosting",
+        "rmse": 124.1869489429589,
+        "mae": 15.990254979915688,
+        "cv_rmse": -113.95012189072858,
+        "cv_std": 36.99291650832348,
+        "best_params": {
+            "n_estimators": 100,
+            "max_depth": 5,
+            "loss": "squared_error",
+            "learning_rate": 0.1,
+            "criterion": "friedman_mse"
+        },
+        "feature_importances": {
+            "fuel_kg_per_nm": 0.7550357115718642,
+            "segment_ground_distance": 0.11165039220994548,
+            "segment_actual_flight_distance": 0.06949372830819084,
+            "flight_duration": 0.05323721185041194,
+            "segment_average_altitude": 0.005991151622774044,
+            "aircraft_type_encoded": 0.0015236901549556614,
+            "total_distance": 0.001023880893251708,
+            "total_ground_distance": 0.0007857983806568681,
+            "origin_encoded": 0.0005752743940193579,
+            "total_elevation_change": 0.0003358869305075224,
+            "destination_encoded": 0.00023843993848199772,
+            "segment_altitude_change": 0.00010883374494044487
+        }
+    },
+    "XGBoost": {
+        "model_name": "XGBoost",
+        "rmse": 187.67921843874797,
+        "mae": 22.499214935430413,
+        "cv_rmse": -169.9249218407791,
+        "cv_std": 36.14851441608086,
+        "best_params": {
+            "subsample": 1.0,
+            "reg_lambda": 1.0,
+            "reg_alpha": 0,
+            "n_estimators": 100,
+            "min_child_weight": 1,
+            "max_depth": 6,
+            "learning_rate": 0.1,
+            "gamma": 0.5,
+            "eval_metric": "rmse",
+            "colsample_bytree": 0.7
+        },
+        "feature_importances": {
+            "fuel_kg_per_nm": 0.4573827087879181,
+            "flight_duration": 0.1463548094034195,
+            "segment_ground_distance": 0.13162627816200256,
+            "segment_actual_flight_distance": 0.06068839877843857,
+            "total_distance": 0.055166177451610565,
+            "aircraft_type_encoded": 0.05413899943232536,
+            "total_ground_distance": 0.03601229563355446,
+            "segment_altitude_change": 0.020918063819408417,
+            "segment_average_altitude": 0.011030488647520542,
+            "origin_encoded": 0.010779996402561665,
+            "destination_encoded": 0.009924191050231457,
+            "total_elevation_change": 0.00597761943936348
+        }
+    },
+    "CatBoost": {
+        "model_name": "CatBoost",
+        "rmse": 179.22223634519892,
+        "mae": 19.442533007674328,
+        "cv_rmse": -161.22525573852116,
+        "cv_std": 37.41184335172777,
+        "best_params": {
+            "od_wait": 50,
+            "od_type": "Iter",
+            "loss_function": "RMSE",
+            "learning_rate": 0.05,
+            "l2_leaf_reg": 1,
+            "iterations": 200,
+            "depth": 8
+        },
+        "feature_importances": {
+            "fuel_kg_per_nm": 49.737696999640576,
+            "segment_ground_distance": 18.50801172818905,
+            "flight_duration": 14.744676884838068,
+            "segment_actual_flight_distance": 11.486366594535035,
+            "aircraft_type_encoded": 1.7818299907695923,
+            "segment_average_altitude": 1.7175534986849557,
+            "total_distance": 0.5343929922343805,
+            "total_ground_distance": 0.4500316849135785,
+            "origin_encoded": 0.36053417997339915,
+            "destination_encoded": 0.3136097252314232,
+            "total_elevation_change": 0.27077783904471403,
+            "segment_altitude_change": 0.09451788194523145
+        }
+    }
+}

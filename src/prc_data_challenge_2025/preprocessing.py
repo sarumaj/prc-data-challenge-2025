@@ -2,7 +2,7 @@
 
 # pyright: basic
 
-from typing import Dict, Tuple
+from typing import Any, Dict, Tuple
 
 import numpy as np
 import pandas as pd
@@ -59,7 +59,7 @@ def encode_categorical_features(
                 if col in le_dict:
                     le = le_dict[col]
 
-                    def safe_transform(x):
+                    def safe_transform(x: Any) -> Any:
                         if pd.isna(x):
                             return (
                                 le.transform(["unknown"])[0]  # pyright: ignore[reportIndexIssue]

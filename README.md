@@ -35,7 +35,7 @@ A Python project for machine learning with Apache Parquet data for the
 3. Install the package in development mode
 
    ```bash
-   pip install -e .
+   pip install --extra-index-url=https://pypi.nvidia.com -e .
    ```
 
 4. Download data from

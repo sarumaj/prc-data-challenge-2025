@@ -63,12 +63,6 @@ class TrainingConfig(BaseModel):
     scoring: str = Field(default="neg_root_mean_squared_error", description="Scoring metric")
     n_jobs: int = Field(default=-1, description="Number of parallel jobs")
     verbose: int = Field(default=2, ge=0, le=3, description="Verbosity level")
-    early_stopping_patience: int = Field(
-        default=10, ge=1, le=20, description="Early stopping patience for models that support it"
-    )
-    validation_split: float = Field(
-        default=0.2, ge=0.1, le=0.5, description="Validation split for models that support it"
-    )
 
 
 class FeatureConfig(BaseModel):

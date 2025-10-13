@@ -125,7 +125,7 @@ def generate_predictions(
 
     # Save submission
     if conf.io.save_predictions:
-        submission_file = conf.io.submission_dir / f"zestful-volcano-v{conf.io.model_version}.parquet"
+        submission_file = conf.io.submission_dir / f"zestful-volcano_v{conf.io.model_version}.parquet"
         result_df.to_parquet(submission_file, index=False)
 
         print(f"Predictions generated!")
