@@ -52,13 +52,6 @@ class ModelResult(NamedTuple):
         return data
 
 
-class TrainingRequest(NamedTuple):
-    """Container for requesting intermediate training results"""
-
-    model: config.TrainableModel
-    skip: bool
-
-
 TrainingInfo: TypeAlias = Dict[str, ModelResult]
 
 
@@ -332,7 +325,7 @@ def train_models(
     X: pd.DataFrame,
     y: pd.Series | None,
     conf: config.ModelConfig,
-) -> Generator[TrainingInfo | None, TrainingRequest | None, TrainingInfo]:
+) -> Generator[TrainingInfo | None, config.TrainableModel | None, TrainingInfo]:
     """Train multiple models and compare performance using a generator pattern
 
     Args:
@@ -344,7 +337,7 @@ def train_models(
         TrainingInfo - after all models are trained
 
     Receives:
-        TrainingRequest - to request training of a specific model or to skip it
+        config.TrainableModel- to request training of a specific model
 
     Usage:
         trainer = train_models(X, y, conf)
@@ -354,7 +347,7 @@ def train_models(
         results = trainer.send(None)  # Finalize and get results
     """
 
-    def inner() -> Generator[TrainingInfo | None, TrainingRequest | None, TrainingInfo]:
+    def inner() -> Generator[TrainingInfo | None, config.TrainableModel | None, TrainingInfo]:
 
         results: TrainingInfo = {}
         done: Dict[config.TrainableModel, bool] = {}
@@ -364,35 +357,30 @@ def train_models(
         request = yield None
 
         while request is not None:
-            if request.model in done and done[request.model]:
-                print(f"⚠️ Model {request.model.value} already processed, skipping")
+            if request in done and done[request]:
+                print(f"⚠️ Model {request.value} already processed, skipping")
                 request = yield None
                 continue
 
             progressbar.update(1)
-            progressbar.set_postfix(model=request.model.value, skip=request.skip)
+            progressbar.set_description(f"Training {request.value}")
 
-            if request.skip:
-                print(f"⚠️ Skipping {request.model.value} as per request")
-                done[request.model] = False
-                request = yield None
-                continue
-
-            if request.model in done:
-                print(f"⚠️ Model {request.model.value} already trained, skipping")
+            if request in done:
+                print(f"⚠️ Model {request.value} already trained, skipping")
                 request = yield None
                 continue
 
             try:
-                result = train_model(X, y, conf, request.model)
-                results[request.model.value] = result
-                print(f"✅ Completed training: {request.model.value}")
+                result = train_model(X, y, conf, request)
+                results[request.value] = result
+                done[request] = True
+                print(f"✅ Completed training: {request.value}")
 
             except Exception as e:
-                print(f"❌ Failed to train {request.model.value}: {e}")
+                done[request] = False
+                print(f"❌ Failed to train {request.value}: {e}")
 
             finally:
-                done[request.model] = True  # Mark as processed
                 request = yield None
 
         progressbar.close()
