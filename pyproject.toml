@@ -44,11 +44,11 @@ dependencies = [
   "scikeras>=0.12.0",
   "minio>=7.2.0",
   "python-dotenv>=1.1.0",
-  'tensorflow>=2.15.0; platform_system != "Linux"',
+  'tensorflow>=2.15.0; platform_system == "Darwin"',
+  'tensorflow<2.11; platform_system == "Windows"',
   'tensorflow[and-cuda]>=2.15.0; platform_system == "Linux"',
   'cuml-cu12>=25.10.0; platform_system == "Linux"', # --extra-index-url=https://pypi.nvidia.com
 ]
-
 
 [project.scripts]
 prc-mc = "prc_data_challenge_2025.__main__:execute_minio_client"
