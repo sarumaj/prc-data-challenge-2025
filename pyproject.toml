@@ -51,7 +51,7 @@ dependencies = [
 ]
 
 [project.scripts]
-prc-mc = "prc_data_challenge_2025.__main__:execute_minio_client"
+prc-mc = "prc_mc:execute_minio_client"
 
 [project.urls]
 Homepage = "https://github.com/sarumaj/prc-data-challenge-2025"
@@ -61,6 +61,9 @@ Repository = "https://github.com/sarumaj/prc-data-challenge-2025"
 include = '\.(?:pyi?|ipynb)$'
 line-length = 120
 target-version = ['py311', 'py312', 'py313']
+
+[tool.setuptools]
+py-modules = ["prc_mc"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

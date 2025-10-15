@@ -1,4 +1,4 @@
-"""The main module for the PRC Data Challenge 2025 MinIO client.
+"""Module for the PRC Data Challenge 2025 MinIO client.
 Provides command-line interface for downloading and uploading data to/from a MinIO bucket.
 """
 
@@ -183,15 +183,11 @@ class MinioClient(Minio):
         parent_group.add_argument(
             "--endpoint",
             type=str,
-            default=os.environ.get("MINIO_ENDPOINT", "s3.opensky-network.org"),
+            default=None,
             help="MinIO endpoint",
         )
-        parent_group.add_argument(
-            "--access-key", type=str, default=os.environ.get("MINIO_ACCESS_KEY"), help="MinIO access key"
-        )
-        parent_group.add_argument(
-            "--secret-key", type=str, default=os.environ.get("MINIO_SECRET_KEY"), help="MinIO secret key"
-        )
+        parent_group.add_argument("--access-key", type=str, default=None, help="MinIO access key")
+        parent_group.add_argument("--secret-key", type=str, default=None, help="MinIO secret key")
         parent_group.add_argument(
             "--insecure", action="store_true", help="Use insecure HTTP (no TLS) to connect to the endpoint"
         )
@@ -209,6 +205,14 @@ class MinioClient(Minio):
         )
 
         subparsers = common_parser.add_subparsers(dest="command", required=True, help="Sub-command to run")
+
+        def apply(parser: argparse.ArgumentParser, args: argparse.Namespace):
+            """Apply parsed arguments to the main args namespace"""
+            new_args, _ = parser.parse_known_args()
+            for key, value in vars(new_args).items():
+                if getattr(args, key, None) is None and value is not None:
+                    setattr(args, key, value)
+            return args
 
         downloader = subparsers.add_parser(
             "download",
@@ -252,7 +256,20 @@ class MinioClient(Minio):
         )
         uploader.set_defaults(func=self._upload)
 
-        self.args = common_parser.parse_args()
+        args = common_parser.parse_args()
+        if args.command in ("download", "dl", "get", "fetch"):
+            apply(downloader, args)
+        if args.command in ("upload", "up", "put", "send"):
+            apply(uploader, args)
+        self.args = args
+
+        # Apply environment variable fallbacks if command-line arguments weren't provided
+        if self.args.endpoint is None:
+            self.args.endpoint = os.environ.get("MINIO_ENDPOINT", "s3.opensky-network.org")
+        if self.args.access_key is None:
+            self.args.access_key = os.environ.get("MINIO_ACCESS_KEY")
+        if self.args.secret_key is None:
+            self.args.secret_key = os.environ.get("MINIO_SECRET_KEY")
 
     def execute(self):
         """Execute the client based on parsed arguments"""
