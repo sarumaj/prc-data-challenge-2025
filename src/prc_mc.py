@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+from functools import partial
 from io import StringIO
 from pathlib import Path
 from typing import List
@@ -206,13 +207,12 @@ class MinioClient(Minio):
 
         subparsers = common_parser.add_subparsers(dest="command", required=True, help="Sub-command to run")
 
-        def apply(parser: argparse.ArgumentParser, args: argparse.Namespace):
-            """Apply parsed arguments to the main args namespace"""
+        def propagate(parser: argparse.ArgumentParser, args: argparse.Namespace):
+            """Apply parsed arguments from subparser to the main args namespace"""
             new_args, _ = parser.parse_known_args()
             for key, value in vars(new_args).items():
                 if getattr(args, key, None) is None and value is not None:
                     setattr(args, key, value)
-            return args
 
         downloader = subparsers.add_parser(
             "download",
@@ -229,7 +229,7 @@ class MinioClient(Minio):
             help="Path to download the data into",
         )
         downloader.add_argument("--bucket-name", type=str, default="prc-2025-datasets", help="Name of the MinIO bucket")
-        downloader.set_defaults(func=self._download)
+        downloader.set_defaults(func=self._download, propagate=partial(propagate, downloader))
 
         uploader = subparsers.add_parser(
             "upload",
@@ -254,14 +254,13 @@ class MinioClient(Minio):
             default="zestful-volcano_v*.parquet",
             help="Glob pattern to match files for upload",
         )
-        uploader.set_defaults(func=self._upload)
+        uploader.set_defaults(func=self._upload, propagate=partial(propagate, uploader))
 
-        args = common_parser.parse_args()
-        if args.command in ("download", "dl", "get", "fetch"):
-            apply(downloader, args)
-        if args.command in ("upload", "up", "put", "send"):
-            apply(uploader, args)
-        self.args = args
+        self.args = common_parser.parse_args()
+
+        # propagate global arguments from subparser to main args
+        if "command" in vars(self.args):
+            self.args.propagate(self.args)
 
         # Apply environment variable fallbacks if command-line arguments weren't provided
         if self.args.endpoint is None:
