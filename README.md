@@ -65,7 +65,8 @@ A Python project for machine learning with Apache Parquet data for the
    prc-mc --access-key YOUR_ACCESS_KEY --secret-key YOUR_SECRET_KEY upload
    ```
 
-Caution! `Catboost regressor` might require installation of the Rust runtime (see [instructions](https://rust-lang.github.io/rustup/installation/other.html)).
+Caution! `Catboost regressor` might require installation of the Rust runtime
+(see [instructions](https://rust-lang.github.io/rustup/installation/other.html)).
 
 ### Optional: GPU Acceleration
 
@@ -77,6 +78,7 @@ For improved performance with NVIDIA GPUs, install cuML: [instructions](https://
 
 Place your datasets in the following structure:
 
+<!-- markdownlint-disable MD013 -->
 ```bash
 data/
 ├── apt.parquet                   # Airport information
@@ -90,6 +92,7 @@ data/
 │   └── ${flight_id}.parquet
 └── Methodology ICAO Carbon Emissions Calculator_v13_Final.pdf # Document used for outlier detection
 ```
+<!-- markdownlint-enable MD013 -->
 
 ### Generated Outputs
 
@@ -121,9 +124,11 @@ The project trains and compares multiple models:
 - **Random Forest Regressor** - Ensemble method with decision trees
 - **Gradient Boosting Regressor** - Sequential boosting algorithm
 - **XGBoost Regressor** - Optimized gradient boosting framework
-- **Catboost** - Gradient boosting with categorical feature handling and reduced overfitting
+- **Catboost** - Gradient boosting with categorical feature handling and reduced
+overfitting
 - **LightGBM** (unstable) - Fast gradient boosting framework with low memory usage
-- **KerasRegressor** (unstable) - Deep neural network with customizable architecture and regularization
+- **KerasRegressor** (unstable) - Deep neural network with customizable
+architecture and regularization
 
 The models marked as _unstable_ may consume excessive computational resources,
 have longer training times, and/or require careful hyperparameter tuning to
@@ -266,7 +271,8 @@ important fields you may want to change:
   - `use_scaling` (bool): enable StandardScaler preprocessing
   - `outlier_detection` (bool): enable ICAO-based outlier checks
   - `use_flight_features` (bool): include flight-level metadata features
-  - `target_transform` ("none" | "log1p"): whether to train on a log1p-transformed target
+  - `target_transform` ("none" | "log1p"): whether to train on a
+    log1p-transformed target
   - `target_floor_percentile` (0-100 | null): optional percentile of positive
     training targets used as a floor for predictions. If `null` or not set the
     strict minimum positive target is used (if any). If no positive targets and
@@ -315,10 +321,11 @@ Key implementation points
 
 - File: `src/prc_data_challenge_2025/icao_methodology.py`
   - `extract_validation_methodology_from_pdf(path: Path) -> pd.DataFrame`
-    - Parses the ICAO PDF (included at `data/Methodology ICAO Carbon Emissions Calculator_v13_Final.pdf`) and
-      returns a DataFrame with per-aircraft statistics: mean, std, min, max
-      fuel_kg_per_nm.
-  - `is_outlier(aircraft_type: str, fuel_kg_per_nm: float, validation_df: pd.DataFrame, threshold: float = 2.0) -> bool`
+    - Parses the ICAO PDF (included at `data/Methodology ICAO Carbon Emissions
+      Calculator_v13_Final.pdf`) and returns a DataFrame with per-aircraft
+      statistics: mean, std, min, max fuel_kg_per_nm.
+  - `is_outlier(aircraft_type: str, fuel_kg_per_nm: float,
+    validation_df: pd.DataFrame, threshold: float = 2.0) -> bool`
     - Returns True when the segment's `fuel_kg_per_nm` deviates from the
       ICAO mean by more than `threshold * std`.
   - `calculate_gcd_correction_factor(distance_nm: float) -> float`
@@ -379,8 +386,8 @@ If the artifact is missing (for example because the training set contained
 no positive targets and no percentile was configured), no clipping is applied
 and raw model outputs are used.
 
-If you find the safeguard too small or too large for your application, override it by
-replacing the `target_min_positive.pkl` value with a custom float (for
+If you find the safeguard too small or too large for your application, override
+it by replacing the `target_min_positive.pkl` value with a custom float (for
 example `5.0`) or modify `predict.py` to apply a different clipping rule.
 
 This approach is intentionally conservative and non-invasive: it does not
