@@ -1,186 +1,187 @@
 [model_parameters.RandomForest]
-n_estimators = [
-    50,
-    100,
+criterion = [
+  "friedman_mse",
 ]
 max_depth = [
-    10,
-    15,
-    "null",
-]
-min_samples_split = [
-    2,
-    5,
+  10,
+  15,
+  "null",
 ]
 min_samples_leaf = [
-    1,
-    2,
+  1,
+  2,
 ]
-criterion = [
-    "friedman_mse",
+min_samples_split = [
+  2,
+  5,
+]
+n_estimators = [
+  50,
+  100,
 ]
 
 [model_parameters.GradientBoosting]
-n_estimators = [
-    50,
-    100,
+criterion = [
+  "friedman_mse",
 ]
 learning_rate = [
-    0.1,
-]
-max_depth = [
-    3,
-    5,
-    8,
-]
-criterion = [
-    "friedman_mse",
+  0.1,
 ]
 loss = [
-    "squared_error",
+  "squared_error",
+]
+max_depth = [
+  3,
+  5,
+  8,
+]
+n_estimators = [
+  50,
+  100,
 ]
 
 [model_parameters.XGBoost]
-n_estimators = [
-    50,
-    100,
+eval_metric = [
+  "rmse",
 ]
 learning_rate = [
-    0.1,
+  0.1,
 ]
 max_depth = [
-    3,
-    5,
-    8,
+  3,
+  5,
+  8,
 ]
-eval_metric = [
-    "rmse",
+n_estimators = [
+  50,
+  100,
 ]
 
 [model_parameters.LightGBM]
-n_estimators = [
-    50,
-    100,
-]
-learning_rate = [
-    0.05,
-    0.1,
-]
-num_leaves = [
-    31,
-    63,
-]
-max_depth = [
-    -1,
-    6,
-    10,
-]
-min_child_samples = [
-    20,
-    50,
-]
-min_split_gain = [
-    0.0,
+bagging_fraction = [
+  0.8,
+  1.0,
 ]
 feature_fraction = [
-    0.8,
-    1.0,
+  0.8,
+  1.0,
 ]
-bagging_fraction = [
-    0.8,
-    1.0,
+learning_rate = [
+  0.05,
+  0.1,
 ]
-reg_alpha = [
-    0.0,
-    0.1,
-]
-reg_lambda = [
-    0.0,
-    0.1,
+max_depth = [
+  -1,
+  6,
+  10,
 ]
 metric = [
-    "rmse",
+  "rmse",
+]
+min_child_samples = [
+  20,
+  50,
+]
+min_split_gain = [
+  0.0,
+]
+n_estimators = [
+  50,
+  100,
+]
+num_leaves = [
+  31,
+  63,
+]
+reg_alpha = [
+  0.0,
+  0.1,
+]
+reg_lambda = [
+  0.0,
+  0.1,
 ]
 
 [model_parameters.CatBoost]
+depth = [
+  3,
+  5,
+  8,
+]
 iterations = [
-    100,
-    200,
+  100,
+  200,
 ]
 learning_rate = [
-    0.1,
-]
-depth = [
-    3,
-    5,
-    8,
+  0.1,
 ]
 loss_function = [
-    "RMSE",
+  "RMSE",
 ]
 
 [model_parameters.KerasRegressor]
-hidden_layers = [
-    [
-        64,
-        32,
-    ],
-    [
-        128,
-        64,
-        32,
-    ],
+batch_size = [
+  32,
+  64,
 ]
 dropout_rate = [
-    0.2,
-    0.5,
-]
-batch_size = [
-    32,
-    64,
+  0.2,
+  0.5,
 ]
 epochs = [
-    50,
-    100,
+  50,
+  100,
 ]
-optimizer = [
-    "adam",
-    "rmsprop",
+hidden_layers = [
+  [
+    64,
+    32,
+  ],
+  [
+    128,
+    64,
+    32,
+  ],
 ]
 loss = [
-    "mse",
+  "mse",
 ]
 metrics = [
-    [
-        "mse",
-    ],
+  [
+    "mse",
+  ],
+]
+optimizer = [
+  "adam",
+  "rmsprop",
 ]
 
 [training]
-test_size = 0.2
-random_state = 42
 cv_folds = 5
-time_series_splits = 3
-scoring = "neg_root_mean_squared_error"
-n_jobs = -1
-verbose = 2
 early_stopping_patience = 10
+n_jobs = -1
+random_grid_Search = false
+random_state = 42
+scoring = "neg_root_mean_squared_error"
+test_size = 0.2
+time_series_splits = 3
 validation_split = 0.2
+verbose = 2
 
 [features]
-use_scaling = true
 outlier_detection = true
 outlier_threshold = 2.0
-use_flight_features = false
-target_transform = "log1p"
 target_floor_percentile = "null"
+target_transform = "log1p"
+use_flight_features = false
+use_scaling = true
 
 [selection]
 primary_metric = "rmse"
 
 [io]
 data_dir = "data"
-submission_dir = "submissions"
+model_version = 1
 save_cv_results = true
 save_predictions = true
-model_version = 1
+submission_dir = "submissions"

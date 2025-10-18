@@ -1,69 +1,21 @@
 # Leadershipboard
 
 <!-- markdownlint-disable MD013 -->
-|    | rank   | teamName             | filename                         |     score |   usedPairs | processedAt                 |
-|---:|:-------|:---------------------|:---------------------------------|----------:|------------:|:----------------------------|
-|  0 | 1/63   | resourceful-quiver   | resourceful-quiver_v4.parquet    |   216.066 |       24289 | 2025-10-15T15:21:05.91121Z  |
-|  1 | 2/63   | resourceful-quiver   | resourceful-quiver_v1.parquet    |   216.332 |       24289 | 2025-10-15T09:50:01.401062Z |
-|  2 | 3/63   | resourceful-quiver   | resourceful-quiver_v3.parquet    |   216.845 |       24289 | 2025-10-15T11:13:42.502597Z |
-|  3 | 4/63   | resourceful-quiver   | resourceful-quiver_v2.parquet    |   218.539 |       24289 | 2025-10-15T11:05:00.708836Z |
-|  4 | 5/63   | resourceful-quiver   | resourceful-quiver_v0.parquet    |   223.39  |       24289 | 2025-10-14T00:03:33.692845Z |
-|  5 | 6/63   | reliable-jigsaw      | reliable-jigsaw_v10.parquet      |   239.336 |       24289 | 2025-10-16T07:14:51.743746Z |
-|  6 | 7/63   | reliable-jigsaw      | reliable-jigsaw_v15.parquet      |   239.336 |       24289 | 2025-10-16T07:25:44.002887Z |
-|  7 | 8/63   | reliable-jigsaw      | reliable-jigsaw_v18.parquet      |   239.5   |       24289 | 2025-10-16T07:44:44.491673Z |
-|  8 | 9/63   | reliable-jigsaw      | reliable-jigsaw_v5.parquet       |   240.454 |       24289 | 2025-10-15T20:08:17.854863Z |
-|  9 | 10/63  | reliable-jigsaw      | reliable-jigsaw_v6.parquet       |   240.613 |       24289 | 2025-10-15T20:30:28.846609Z |
-| 10 | 11/63  | reliable-jigsaw      | reliable-jigsaw_v2.parquet       |   241.329 |       24289 | 2025-10-15T19:31:26.254989Z |
-| 11 | 12/63  | gracious-jacket      | gracious-jacket_v7.parquet       |   242.513 |       24289 | 2025-10-16T11:36:17.04197Z  |
-| 12 | 13/63  | reliable-jigsaw      | reliable-jigsaw_v3.parquet       |   242.559 |       24289 | 2025-10-15T19:43:15.433894Z |
-| 13 | 14/63  | likable-ant          | likable-ant_v5.parquet           |   245.11  |       24289 | 2025-10-14T20:27:21.509641Z |
-| 14 | 15/63  | likable-ant          | likable-ant_v3.parquet           |   245.929 |       24289 | 2025-10-14T19:32:32.158509Z |
-| 15 | 16/63  | likable-ant          | likable-ant_v11.parquet          |   246.913 |       24289 | 2025-10-15T09:39:59.19179Z  |
-| 16 | 17/63  | gracious-jacket      | gracious-jacket_v2.parquet       |   247.034 |       24289 | 2025-10-15T23:01:07.006544Z |
-| 17 | 18/63  | likable-ant          | likable-ant_v4.parquet           |   247.229 |       24289 | 2025-10-14T19:59:00.9036Z   |
-| 18 | 19/63  | likable-ant          | likable-ant_v7.parquet           |   248.494 |       24289 | 2025-10-15T02:04:35.532607Z |
-| 19 | 20/63  | likable-ant          | likable-ant_v9.parquet           |   248.795 |       24289 | 2025-10-15T09:02:23.331386Z |
-| 20 | 21/63  | gracious-jacket      | gracious-jacket_v6.parquet       |   248.8   |       24289 | 2025-10-16T01:22:36.975272Z |
-| 21 | 22/63  | likable-ant          | likable-ant_v8.parquet           |   249.405 |       24289 | 2025-10-15T06:39:23.99883Z  |
-| 22 | 23/63  | likable-ant          | likable-ant_v6.parquet           |   249.696 |       24289 | 2025-10-14T20:59:35.005281Z |
-| 23 | 24/63  | likable-ant          | likable-ant_v10.parquet          |   251.162 |       24289 | 2025-10-15T09:08:06.388797Z |
-| 24 | 25/63  | reliable-jigsaw      | reliable-jigsaw_v8.parquet       |   251.528 |       24289 | 2025-10-16T07:00:49.244691Z |
-| 25 | 26/63  | reliable-jigsaw      | reliable-jigsaw_v7.parquet       |   252.006 |       24289 | 2025-10-16T06:51:12.302446Z |
-| 26 | 27/63  | likable-ant          | likable-ant_v14.parquet          |   253.944 |       24289 | 2025-10-15T13:18:19.642048Z |
-| 27 | 28/63  | likable-ant          | likable-ant_v12.parquet          |   255.634 |       24289 | 2025-10-15T11:54:25.182964Z |
-| 28 | 29/63  | gracious-jacket      | gracious-jacket_v1.parquet       |   256.07  |       24289 | 2025-10-14T13:07:06.285966Z |
-| 29 | 30/63  | likable-ant          | likable-ant_v13.parquet          |   259.755 |       24289 | 2025-10-15T12:39:51.01128Z  |
-| 30 | 31/63  | gracious-jacket      | gracious-jacket_v3.parquet       |   263.574 |       24289 | 2025-10-15T23:17:57.583974Z |
-| 31 | 32/63  | gracious-jacket      | gracious-jacket_v4.parquet       |   266.536 |       24289 | 2025-10-15T23:50:53.297958Z |
-| 32 | 33/63  | zesty-hedgehog       | zesty-hedgehog_v2.parquet        |   279.947 |       24289 | 2025-10-15T15:56:22.068247Z |
-| 33 | 34/63  | reliable-jigsaw      | reliable-jigsaw_v9.parquet       |   281.431 |       24289 | 2025-10-16T07:10:52.105234Z |
-| 34 | 35/63  | reliable-jigsaw      | reliable-jigsaw_v4.parquet       |   285.45  |       24289 | 2025-10-15T19:57:13.100166Z |
-| 35 | 36/63  | zany-waterfall       | zany-waterfall_v1.parquet        |   285.763 |       24289 | 2025-10-16T05:58:08.065267Z |
-| 36 | 37/63  | nurturing-utensil    | nurturing-utensil_v2.parquet     |   289.185 |       24289 | 2025-10-15T11:56:20.57798Z  |
-| 37 | 38/63  | organized-kangaroo   | organized-kangaroo_v4.parquet    |   317.221 |       24289 | 2025-10-16T10:19:36.653555Z |
-| 38 | 39/63  | organized-kangaroo   | organized-kangaroo_v5.parquet    |   317.221 |       24289 | 2025-10-16T10:22:59.856755Z |
-| 39 | 40/63  | organized-kangaroo   | organized-kangaroo_v6.parquet    |   317.221 |       24289 | 2025-10-16T10:33:10.03581Z  |
-| 40 | 41/63  | gracious-jacket      | gracious-jacket_v5.parquet       |   318.263 |       24289 | 2025-10-16T00:13:12.712792Z |
-| 41 | 42/63  | reliable-jigsaw      | reliable-jigsaw_v12.parquet      |   342.582 |       24289 | 2025-10-16T07:20:30.835522Z |
-| 42 | 43/63  | reliable-jigsaw      | reliable-jigsaw_v14.parquet      |   345.255 |       24289 | 2025-10-16T07:20:32.826871Z |
-| 43 | 44/63  | reliable-jigsaw      | reliable-jigsaw_v13.parquet      |   345.271 |       24289 | 2025-10-16T07:20:31.874231Z |
-| 44 | 45/63  | reliable-jigsaw      | reliable-jigsaw_v11.parquet      |   392.067 |       24289 | 2025-10-16T07:20:33.740285Z |
-| 45 | 46/63  | organized-kangaroo   | organized-kangaroo_v3.parquet    |   437.728 |       24289 | 2025-10-16T08:24:04.417036Z |
-| 46 | 47/63  | genuine-zucchini     | genuine-zucchini_v2.parquet      |   447.912 |       24289 | 2025-10-15T11:41:56.747652Z |
-| 47 | 48/63  | organized-kangaroo   | organized-kangaroo_v2.parquet    |   467.168 |       24289 | 2025-10-16T08:11:39.991505Z |
-| 48 | 49/63  | genuine-zucchini     | genuine-zucchini_v4.parquet      |   518.843 |       24289 | 2025-10-15T12:22:09.766063Z |
-| 49 | 50/63  | genuine-zucchini     | genuine-zucchini_v3.parquet      |   552.916 |       24289 | 2025-10-15T11:59:35.145171Z |
-| 50 | 51/63  | reliable-jigsaw      | reliable-jigsaw_v19.parquet      |   622.626 |       24289 | 2025-10-16T08:45:07.753812Z |
-| 51 | 52/63  | reliable-jigsaw      | reliable-jigsaw_v20.parquet      |   625.464 |       24289 | 2025-10-16T08:48:32.739185Z |
-| 52 | 53/63  | organized-kangaroo   | organized-kangaroo_v1.parquet    |   786.503 |       24289 | 2025-10-14T14:42:46.535749Z |
-| 53 | 54/63  | reliable-jigsaw      | reliable-jigsaw_v1.parquet       |   825.897 |       24289 | 2025-10-15T19:14:40.603009Z |
-| 54 | 55/63  | zestful-volcano      | zestful-volcano_v1.parquet       |   862.322 |       24289 | 2025-10-14T00:03:40.003169Z |
-| 55 | 56/63  | zestful-volcano      | zestful-volcano_v2.parquet       |   876.4   |       24289 | 2025-10-14T00:03:40.001767Z |
-| 56 | 57/63  | dependable-xylophone | dependable-xylophone_v10.parquet |   996.08  |       24289 | 2025-10-14T22:45:11.11719Z  |
-| 57 | 58/63  | dependable-xylophone | dependable-xylophone_v9.parquet  |  1008.11  |       24289 | 2025-10-14T02:52:11.057697Z |
-| 58 | 59/63  | dependable-xylophone | dependable-xylophone_v2.parquet  |  1052.22  |       24289 | 2025-10-14T00:03:33.711646Z |
-| 59 | 60/63  | dependable-xylophone | dependable-xylophone_v1.parquet  |  1052.22  |       24289 | 2025-10-14T00:03:35.311625Z |
-| 60 | 61/63  | dependable-xylophone | dependable-xylophone_v3.parquet  |  1052.22  |       24289 | 2025-10-14T01:45:31.093875Z |
-| 61 | 62/63  | dependable-xylophone | dependable-xylophone_v11.parquet |  1052.31  |       24289 | 2025-10-14T23:26:04.178492Z |
-| 62 | 63/63  | genuine-zucchini     | genuine-zucchini_v1.parquet      | 39532.3   |       24289 | 2025-10-15T03:17:54.666275Z |
+| rank   | teamName             | filename                         |   score |   usedPairs | processedAt                 |
+|:-------|:---------------------|:---------------------------------|--------:|------------:|:----------------------------|
+| 1/15   | dependable-xylophone | dependable-xylophone_v10.parquet | 996.08  |       24289 | 2025-10-14T22:45:11.11719Z  |
+| 2/15   | genuine-zucchini     | genuine-zucchini_v7.parquet      | 303.459 |       24289 | 2025-10-17T01:16:54.599264Z |
+| 3/15   | gracious-jacket      | gracious-jacket_v12.parquet      | 240.215 |       24289 | 2025-10-16T13:27:23.194928Z |
+| 4/15   | honest-rose          | honest-rose_v1.parquet           | 278.993 |       24289 | 2025-10-18T02:43:19.354429Z |
+| 5/15   | incredible-kiwi      | incredible-kiwi_v15.parquet      | 240.303 |       24289 | 2025-10-17T14:48:49.244119Z |
+| 6/15   | likable-ant          | likable-ant_v5.parquet           | 245.11  |       24289 | 2025-10-14T20:27:21.509641Z |
+| 7/15   | nurturing-utensil    | nurturing-utensil_v4.parquet     | 266.091 |       24289 | 2025-10-16T22:22:32.282194Z |
+| 8/15   | organized-kangaroo   | organized-kangaroo_v4.parquet    | 317.221 |       24289 | 2025-10-16T10:19:36.653555Z |
+| 9/15   | reliable-jigsaw      | reliable-jigsaw_v10.parquet      | 239.336 |       24289 | 2025-10-16T07:14:51.743746Z |
+| 10/15  | resourceful-quiver   | resourceful-quiver_v4.parquet    | 216.066 |       24289 | 2025-10-15T15:21:05.91121Z  |
+| 11/15  | understated-zucchini | understated-zucchini_v3.parquet  | 355.592 |       24289 | 2025-10-17T13:06:19.615032Z |
+| 12/15  | unique-quicksand     | unique-quicksand_v0.parquet      | 266.59  |       24289 | 2025-10-17T13:04:21.052499Z |
+| 13/15  | zany-waterfall       | zany-waterfall_v1.parquet        | 285.763 |       24289 | 2025-10-16T05:58:08.065267Z |
+| 14/15  | zestful-volcano      | zestful-volcano_v1.parquet       | 862.322 |       24289 | 2025-10-14T00:03:40.003169Z |
+| 15/15  | zesty-hedgehog       | zesty-hedgehog_v2.parquet        | 279.947 |       24289 | 2025-10-15T15:56:22.068247Z |
 <!-- markdownlint-enable MD013 -->

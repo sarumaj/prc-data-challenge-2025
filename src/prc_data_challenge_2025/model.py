@@ -8,17 +8,23 @@ from typing import Any, Dict, Generator, List, NamedTuple, TypeAlias
 
 import catboost as cb
 import joblib
-import keras
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 import xgboost as xgb
-from scikeras.wrappers import KerasRegressor
+
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
-from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit, cross_val_score, train_test_split
+from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit, cross_val_score, train_test_split, GridSearchCV
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from tqdm import tqdm
+
+try:
+    import keras
+    from scikeras.wrappers import KerasRegressor
+    TENSORFLOW_AVAILABLE = True
+except ImportError:
+    TENSORFLOW_AVAILABLE = False
 
 from . import config, preprocessing
 
@@ -54,61 +60,61 @@ class ModelResult(NamedTuple):
 
 TrainingInfo: TypeAlias = Dict[str, ModelResult]
 
+if TENSORFLOW_AVAILABLE:
+    def create_keras_model(
+        input_dim: int,
+        hidden_layers: list = [128, 64, 32],
+        dropout_rate: float = 0.3,
+        optimizer: str = "adam",
+        loss: str = "mse",
+        metrics: List[str] = ["mae"],
+        learning_rate: float = 0.001,
+    ) -> keras.Model:
+        """Create a Keras neural network optimized for tabular regression
 
-def create_keras_model(
-    input_dim: int,
-    hidden_layers: list = [128, 64, 32],
-    dropout_rate: float = 0.3,
-    optimizer: str = "adam",
-    loss: str = "mse",
-    metrics: List[str] = ["mae"],
-    learning_rate: float = 0.001,
-) -> keras.Model:
-    """Create a Keras neural network optimized for tabular regression
+        Args:
+            input_dim: Number of input features
+            hidden_layers: List of hidden layer sizes
+            dropout_rate: Dropout rate for regularization
+            optimizer: Optimizer to use
+            loss: Loss function
+            metrics: List of metrics to monitor
 
-    Args:
-        input_dim: Number of input features
-        hidden_layers: List of hidden layer sizes
-        dropout_rate: Dropout rate for regularization
-        optimizer: Optimizer to use
-        loss: Loss function
-        metrics: List of metrics to monitor
+        Returns:
+            (keras.Model): Compiled Keras model
+        """
+        model = keras.Sequential()
 
-    Returns:
-        (keras.Model): Compiled Keras model
-    """
-    model = keras.Sequential()
-
-    # Input layer with batch normalization
-    model.add(keras.layers.Dense(hidden_layers[0], input_shape=(input_dim,)))
-    model.add(keras.layers.BatchNormalization())
-    model.add(keras.layers.Activation("relu"))
-    model.add(keras.layers.Dropout(dropout_rate))
-
-    # Hidden layers
-    for units in hidden_layers[1:]:
-        model.add(keras.layers.Dense(units))
+        # Input layer with batch normalization
+        model.add(keras.layers.Dense(hidden_layers[0], input_shape=(input_dim,)))
         model.add(keras.layers.BatchNormalization())
         model.add(keras.layers.Activation("relu"))
         model.add(keras.layers.Dropout(dropout_rate))
 
-    # Output layer
-    model.add(keras.layers.Dense(1))
+        # Hidden layers
+        for units in hidden_layers[1:]:
+            model.add(keras.layers.Dense(units))
+            model.add(keras.layers.BatchNormalization())
+            model.add(keras.layers.Activation("relu"))
+            model.add(keras.layers.Dropout(dropout_rate))
 
-    optimizer_instance = None
-    if optimizer.lower() == "adam":
-        optimizer_instance = keras.optimizers.Adam(learning_rate=learning_rate)
-    elif optimizer.lower() == "rmsprop":
-        optimizer_instance = keras.optimizers.RMSprop(learning_rate=learning_rate)
-    else:
-        optimizer_instance = keras.optimizers.get(optimizer)
-        if optimizer_instance is None:
-            raise ValueError(f"Unsupported optimizer: {optimizer}")
+        # Output layer
+        model.add(keras.layers.Dense(1))
 
-        optimizer_instance.learning_rate.assign(learning_rate)  # pyright: ignore[reportAttributeAccessIssue]
+        optimizer_instance = None
+        if optimizer.lower() == "adam":
+            optimizer_instance = keras.optimizers.Adam(learning_rate=learning_rate)
+        elif optimizer.lower() == "rmsprop":
+            optimizer_instance = keras.optimizers.RMSprop(learning_rate=learning_rate)
+        else:
+            optimizer_instance = keras.optimizers.get(optimizer)
+            if optimizer_instance is None:
+                raise ValueError(f"Unsupported optimizer: {optimizer}")
 
-    model.compile(optimizer=optimizer, loss=loss, metrics=metrics)
-    return model
+            optimizer_instance.learning_rate.assign(learning_rate)  # pyright: ignore[reportAttributeAccessIssue]
+
+        model.compile(optimizer=optimizer, loss=loss, metrics=metrics)
+        return model
 
 
 def prepare_features(df: pd.DataFrame, conf: config.ModelConfig) -> FeatureInfo:
@@ -154,40 +160,41 @@ def train_model(
         random_state=conf.training.random_state,
     )
 
-    def create_keras_regressor(
-        epochs=100,
-        batch_size=32,
-        validation_split=0.2,
-        random_state=conf.training.random_state,
-        stopping_patience=1,
-        hidden_layers=None,
-        dropout_rate=None,
-        optimizer="adam",
-        loss=None,
-        metrics=None,
-        learning_rate=None,
-    ) -> KerasRegressor:
-        return KerasRegressor(
-            build_fn=partial(create_keras_model, X_train.shape[1]),
-            epochs=epochs,
-            batch_size=batch_size,
-            validation_split=validation_split,
-            random_state=random_state,
-            callbacks=[
-                keras.callbacks.EarlyStopping(
-                    monitor="val_loss",
-                    patience=stopping_patience,
-                    restore_best_weights=True,
-                )
-            ],
-            verbose=0,
-            hidden_layers=hidden_layers,
-            dropout_rate=dropout_rate,
-            optimizer=optimizer,
-            loss=loss,
-            metrics=metrics,
-            learning_rate=learning_rate,
-        )
+    if TENSORFLOW_AVAILABLE:
+        def create_keras_regressor(
+            epochs=100,
+            batch_size=32,
+            validation_split=0.2,
+            random_state=conf.training.random_state,
+            stopping_patience=1,
+            hidden_layers=None,
+            dropout_rate=None,
+            optimizer="adam",
+            loss=None,
+            metrics=None,
+            learning_rate=None,
+        ) -> KerasRegressor:
+            return KerasRegressor(
+                build_fn=partial(create_keras_model, X_train.shape[1]),
+                epochs=epochs,
+                batch_size=batch_size,
+                validation_split=validation_split,
+                random_state=random_state,
+                callbacks=[
+                    keras.callbacks.EarlyStopping(
+                        monitor="val_loss",
+                        patience=stopping_patience,
+                        restore_best_weights=True,
+                    )
+                ],
+                verbose=0,
+                hidden_layers=hidden_layers,
+                dropout_rate=dropout_rate,
+                optimizer=optimizer,
+                loss=loss,
+                metrics=metrics,
+                learning_rate=learning_rate,
+            )
 
     models: Dict[config.TrainableModel, Any] = {
         config.TrainableModel.RANDOM_FOREST: RandomForestRegressor(
@@ -212,8 +219,9 @@ def train_model(
             thread_count=conf.training.n_jobs,
             verbose=0,
         ),
-        config.TrainableModel.KERAS_REGRESSOR: create_keras_regressor(),
     }
+    if TENSORFLOW_AVAILABLE:
+        models[config.TrainableModel.KERAS_REGRESSOR] = create_keras_regressor()
 
     if model not in models:
         raise ValueError(f"Model '{model}' not supported. Available models: {list(models.keys())}")
@@ -232,6 +240,13 @@ def train_model(
         n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
         verbose=conf.training.verbose,
         random_state=conf.training.random_state,
+    ) if conf.training.random_grid_search else GridSearchCV(
+        estimator=models[model],
+        param_grid=param_grids[model],
+        cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
+        scoring=conf.training.scoring,
+        n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
+        verbose=conf.training.verbose,
     )
     grid.fit(X_train, y_train)
     best_model = grid.best_estimator_

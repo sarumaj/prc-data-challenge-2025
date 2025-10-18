@@ -58,6 +58,7 @@ class TrainingConfig(BaseModel):
 
     test_size: float = Field(default=0.2, ge=0.1, le=0.5, description="Test set size")
     random_state: int = Field(default=42, description="Random state for reproducibility")
+    random_grid_search: bool = Field(default=True, description="Use RandomizedSearchCV instead of GridSearchCV")
     cv_folds: int = Field(default=5, ge=2, le=10, description="Cross-validation folds")
     time_series_splits: int = Field(default=3, ge=2, le=10, description="Time series cross-validation splits")
     scoring: str = Field(default="neg_root_mean_squared_error", description="Scoring metric")

@@ -1,87 +1,88 @@
 [model_parameters.RandomForest]
-n_estimators = [50, 100, 200]
-max_depth = [10, 15, 20, "null"]
-min_samples_split = [2, 5, 10]
-min_samples_leaf = [1, 2, 4]
 criterion = ["friedman_mse"]
+max_depth = [10, 15, 20, "null"]
+min_samples_leaf = [1, 2, 4]
+min_samples_split = [2, 5, 10]
+n_estimators = [50, 100, 200]
 
 [model_parameters.GradientBoosting]
-n_estimators = [50, 100, 200]
-learning_rate = [0.01, 0.05, 0.1]
-max_depth = [3, 5]
 criterion = ["friedman_mse"]
+learning_rate = [0.01, 0.05, 0.1]
 loss = ["squared_error"]
+max_depth = [3, 5]
+n_estimators = [50, 100, 200]
 
 [model_parameters.XGBoost]
-n_estimators = [50, 100, 200]
+colsample_bytree = [0.5, 0.7, 1.0]
+eval_metric = ["rmse"]
+gamma = [0, 0.1, 0.5]
 learning_rate = [0.01, 0.03, 0.05, 0.1]
 max_depth = [4, 6, 8]
 min_child_weight = [1, 3, 5]
-gamma = [0, 0.1, 0.5]
-subsample = [0.6, 0.8, 1.0]
-colsample_bytree = [0.5, 0.7, 1.0]
+n_estimators = [50, 100, 200]
 reg_alpha = [0, 0.1, 1.0]
 reg_lambda = [0.1, 1.0]
-eval_metric = ["rmse"]
+subsample = [0.6, 0.8, 1.0]
 
 [model_parameters.LightGBM]
-n_estimators = [50, 100, 200]
+bagging_fraction = [0.6, 0.8, 1.0]
+early_stopping_rounds = [50]
+feature_fraction = [0.6, 0.8, 1.0]
 learning_rate = [0.01, 0.03, 0.05, 0.1]
-num_leaves = [31, 63, 127]
 max_depth = [-1, 6, 8, 10]
+metric = ["rmse"]
 min_child_samples = [10, 20, 50]
 min_split_gain = [0.0, 0.01, 0.1]
-feature_fraction = [0.6, 0.8, 1.0]
-bagging_fraction = [0.6, 0.8, 1.0]
+n_estimators = [50, 100, 200]
+num_leaves = [31, 63, 127]
 reg_alpha = [0.0, 0.1, 1.0]
 reg_lambda = [0.0, 0.1, 1.0]
-metric = ["rmse"]
-early_stopping_rounds = [50]
 
 [model_parameters.CatBoost]
-iterations = [100, 200]
-learning_rate = [0.01, 0.03, 0.05, 0.1]
 depth = [4, 6, 8]
+iterations = [100, 200]
 l2_leaf_reg = [1, 3, 10]
+learning_rate = [0.01, 0.03, 0.05, 0.1]
+loss_function = ["RMSE"]
 od_type = ["Iter"]
 od_wait = [50]
-loss_function = ["RMSE"]
 
 [model_parameters.KerasRegressor]
-hidden_layers = [[64, 32], [128, 64, 32]]
-dropout_rate = [0.1, 0.2, 0.3]
 batch_size = [32, 64]
+dropout_rate = [0.1, 0.2, 0.3]
 epochs = [50, 100]
-optimizer = ["adam", "rmsprop"]
+hidden_layers = [[64, 32], [128, 64, 32]]
 loss = ["mse"]
 metrics = [["mse"]]
+optimizer = ["adam", "rmsprop"]
 stopping_patience = [10]
 validation_split = [0.2]
 
 [training]
-test_size = 0.2
-random_state = 42
 cv_folds = 5
-time_series_splits = 3
-scoring = "neg_root_mean_squared_error"
 n_jobs = -1
-verbose = 2
+random_grid_Search = true
+random_state = 42
+scoring = "neg_root_mean_squared_error"
+test_size = 0.2
+time_series_splits = 3
 validation_split = 0.2
+verbose = 2
 
 [features]
-use_scaling = true
 outlier_detection = true
 outlier_threshold = 2.0
-use_flight_features = false
-target_transform = "log1p"
 target_floor_percentile = "none"
+target_transform = "log1p"
+use_flight_features = false
+use_scaling = true
 
 [selection]
 primary_metric = "rmse"
 
 [io]
 data_dir = "data"
-submission_dir = "submissions"
+model_version = 3
 save_cv_results = true
 save_predictions = true
-model_version = 3
+submission_dir = "submissions"
