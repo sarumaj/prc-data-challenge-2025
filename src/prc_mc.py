@@ -6,17 +6,41 @@ Provides command-line interface for downloading and uploading data to/from a Min
 import argparse
 import hashlib
 import json
+import mmap
 import os
 from functools import partial
 from io import StringIO
 from pathlib import Path
-from typing import List
+from typing import List, Tuple
 from urllib.parse import urlparse
 
 import dotenv
 from minio import Minio
 from minio.datatypes import Object
 from tqdm import tqdm
+
+
+class BucketObject(Object):
+    """A MinIO Object that supports checksum retrieval"""
+
+    @classmethod
+    def cast(cls, obj: Object) -> "BucketObject":
+        """Create a BucketObject from a MinIO Object"""
+        obj_ = cls.__new__(cls)
+        obj_.__dict__.update(obj.__dict__)
+        return obj_
+
+    @property
+    def checksum(self) -> Tuple[str, str] | Tuple[None, None]:
+        """Get the checksum algorithm and value for the object, if available"""
+        if self.etag is not None:
+            return "md5", self.etag.strip('"')
+
+        sha256 = (self.metadata.get("sha256") or self.metadata.get("x-amz-meta-sha256")) if self.metadata else None
+        if sha256 is not None:
+            return "sha256", sha256
+
+        return None, None
 
 
 class MinioClient(Minio):
@@ -37,7 +61,7 @@ class MinioClient(Minio):
             secure=not self.args.insecure,
         )
 
-    def _compare_checksums(self, file_path: Path, object_: Object) -> bool:
+    def _compare_checksums(self, file_path: Path, object_: BucketObject) -> bool:
         """Compare local file checksum with MinIO object checksum
 
         Args:
@@ -50,25 +74,34 @@ class MinioClient(Minio):
         if not file_path.exists() or not file_path.is_file():
             return False
 
-        algo, checksum = None, None
-        if object_.etag is not None:
-            algo, checksum = "md5", object_.etag.strip('"')
+        file_size = file_path.stat().st_size
+        if file_size != object_.size:
+            return False
 
-        sha256 = (
-            (object_.metadata.get("sha256") or object_.metadata.get("x-amz-meta-sha256")) if object_.metadata else None
-        )
-        if sha256 is not None:
-            algo, checksum = "sha256", sha256
+        algo, checksum = object_.checksum
+        if not algo or not checksum:
+            return False
 
-        if algo and checksum:
-            h = hashlib.new(algo)
+        KB = 1024
+        MB = KB * 1024
+
+        h = hashlib.new(algo)
+        try:
+            if file_size > 50 * MB:
+                with open(file_path, "rb") as f:
+                    with mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m_mapped_file:
+                        for chunk in iter(lambda: m_mapped_file.read(MB), b""):
+                            h.update(chunk)
+            else:
+                with open(file_path, "rb") as f:
+                    for chunk in iter(lambda: f.read(MB), b""):
+                        h.update(chunk)
+        except (OSError, ValueError):
             with open(file_path, "rb") as f:
-                for chunk in iter(lambda: f.read(8192), b""):
+                for chunk in iter(lambda: f.read(MB), b""):
                     h.update(chunk)
 
-            return h.hexdigest() == checksum
-
-        return False
+        return h.hexdigest() == checksum
 
     def _download(self):
         """Download data from MinIO bucket"""
@@ -89,7 +122,7 @@ class MinioClient(Minio):
 
             progressbar.set_description(f'Downloading file: "{obj.object_name}"')
             dest = Path(self.args.download_path) / obj.object_name
-            if self._compare_checksums(dest, obj):
+            if self._compare_checksums(dest, BucketObject.cast(obj)):
                 skipped += 1
                 continue
 
@@ -106,7 +139,9 @@ class MinioClient(Minio):
                 print(f"Failed to download {obj.object_name}: {e}")
                 failed += 1
 
-        print(f"Finished. Downloaded={downloaded:,d}, failed={failed:,d}, skipped={skipped:,d}.")
+        print(
+            f"Finished. Downloaded={downloaded:,d}, failed={failed:,d}, skipped={skipped:,d}. Directory: {self.args.download_path.resolve()}"
+        )
 
     def _upload(self):
         """Upload data to MinIO bucket"""
@@ -115,7 +150,7 @@ class MinioClient(Minio):
 
         try:
             object_lookup = {
-                o.object_name: o
+                o.object_name: BucketObject.cast(o)
                 for o in self.list_objects(bucket_name=self.args.bucket_name)
                 if o.object_name and not o.is_dir
             }
@@ -145,7 +180,9 @@ class MinioClient(Minio):
                 print(f"Failed to upload {file_path}: {e}")
                 failed += 1
 
-        print(f"Upload complete. Uploaded={uploaded:,d}, failed={failed:,d}, skipped={skipped:,d}.")
+        print(
+            f"Upload complete. Uploaded={uploaded:,d}, failed={failed:,d}, skipped={skipped:,d}. Directory: {self.args.upload_path.resolve()}"
+        )
 
     def _load_env_file(self):
         """Load environment variables from a .env file or credentials.json file"""
@@ -179,7 +216,7 @@ class MinioClient(Minio):
         # add_help=False so argparse doesn't add the -h/--help in the parent (the
         # main parser will provide help). This lets us reuse just the global
         # options for each subparser without copying the subparsers themselves.
-        parent_parser = argparse.ArgumentParser(add_help=False)
+        parent_parser = argparse.ArgumentParser(add_help=False, formatter_class=argparse.ArgumentDefaultsHelpFormatter)
         parent_group = parent_parser.add_argument_group("global options")
         parent_group.add_argument(
             "--endpoint",
@@ -220,8 +257,8 @@ class MinioClient(Minio):
             help="Download data from MinIO bucket",
             conflict_handler="resolve",
             parents=[parent_parser],
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         )
-        downloader.add_argument("--bucket", type=str, default="prc-2025-datasets", help="Name of the MinIO bucket")
         downloader.add_argument(
             "--download-path",
             type=Path,
@@ -229,7 +266,10 @@ class MinioClient(Minio):
             help="Path to download the data into",
         )
         downloader.add_argument("--bucket-name", type=str, default="prc-2025-datasets", help="Name of the MinIO bucket")
-        downloader.set_defaults(func=self._download, propagate=partial(propagate, downloader))
+        downloader.set_defaults(
+            func=self._download,
+            propagate=partial(propagate, downloader),
+        )
 
         uploader = subparsers.add_parser(
             "upload",
@@ -237,8 +277,8 @@ class MinioClient(Minio):
             help="Upload data to MinIO bucket",
             conflict_handler="resolve",
             parents=[parent_parser],
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         )
-        uploader.add_argument("--bucket", type=str, default="prc-2025-zestful-volcano", help="Name of the MinIO bucket")
         uploader.add_argument(
             "--upload-path",
             type=Path,
@@ -246,15 +286,18 @@ class MinioClient(Minio):
             help="Path to upload the data from",
         )
         uploader.add_argument(
-            "--bucket-name", type=str, default="prc-2025-zestful-volcano", help="Name of the MinIO bucket"
-        )
-        uploader.add_argument(
             "--glob-pattern",
             type=str,
             default="zestful-volcano_v*.parquet",
             help="Glob pattern to match files for upload",
         )
-        uploader.set_defaults(func=self._upload, propagate=partial(propagate, uploader))
+        uploader.add_argument(
+            "--bucket-name", type=str, default="prc-2025-zestful-volcano", help="Name of the MinIO bucket"
+        )
+        uploader.set_defaults(
+            func=self._upload,
+            propagate=partial(propagate, uploader),
+        )
 
         self.args = common_parser.parse_args()
 

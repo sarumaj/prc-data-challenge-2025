@@ -12,16 +12,16 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 import xgboost as xgb
-
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
-from sklearn.model_selection import RandomizedSearchCV, TimeSeriesSplit, cross_val_score, train_test_split, GridSearchCV
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, TimeSeriesSplit, cross_val_score, train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 from tqdm import tqdm
 
 try:
     import keras
     from scikeras.wrappers import KerasRegressor
+
     TENSORFLOW_AVAILABLE = True
 except ImportError:
     TENSORFLOW_AVAILABLE = False
@@ -61,6 +61,7 @@ class ModelResult(NamedTuple):
 TrainingInfo: TypeAlias = Dict[str, ModelResult]
 
 if TENSORFLOW_AVAILABLE:
+
     def create_keras_model(
         input_dim: int,
         hidden_layers: list = [128, 64, 32],
@@ -161,6 +162,7 @@ def train_model(
     )
 
     if TENSORFLOW_AVAILABLE:
+
         def create_keras_regressor(
             epochs=100,
             batch_size=32,
@@ -232,21 +234,25 @@ def train_model(
 
     print(f"🔄 Training {model.value}...")
 
-    grid = RandomizedSearchCV(
-        estimator=models[model],
-        param_distributions=param_grids[model],
-        cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
-        scoring=conf.training.scoring,
-        n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
-        verbose=conf.training.verbose,
-        random_state=conf.training.random_state,
-    ) if conf.training.random_grid_search else GridSearchCV(
-        estimator=models[model],
-        param_grid=param_grids[model],
-        cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
-        scoring=conf.training.scoring,
-        n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
-        verbose=conf.training.verbose,
+    grid = (
+        RandomizedSearchCV(
+            estimator=models[model],
+            param_distributions=param_grids[model],
+            cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
+            scoring=conf.training.scoring,
+            n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
+            verbose=conf.training.verbose,
+            random_state=conf.training.random_state,
+        )
+        if conf.training.random_grid_search
+        else GridSearchCV(
+            estimator=models[model],
+            param_grid=param_grids[model],
+            cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
+            scoring=conf.training.scoring,
+            n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
+            verbose=conf.training.verbose,
+        )
     )
     grid.fit(X_train, y_train)
     best_model = grid.best_estimator_

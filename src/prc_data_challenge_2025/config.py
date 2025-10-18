@@ -3,24 +3,36 @@ including model parameters, training settings, feature engineering options, and 
 
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, TypeAlias
+from typing import Any, Dict, List, Literal, Optional, Tuple, TypeAlias
 
 import tomli
 import tomli_w
 from IPython.display import JSON, DisplayHandle
 from IPython.display import display as ipy_display  # pyright: ignore[reportUnknownVariableType]
 from pydantic import BaseModel, Field, field_validator, model_validator
+from tomli_w._writer import Context, format_inline_array, format_literal  # pyright: ignore[reportUnknownVariableType]
+
+
+# monkey-patch tomli_w to format lists inline
+def _format_inline_array(obj: Tuple[Any] | List[Any], ctx: Context, nest_level: int) -> str:
+    if not obj:
+        return "[]"
+    return "[" + ", ".join(format_literal(item, ctx, nest_level=nest_level + 1) for item in obj) + "]"
+
+
+format_inline_array.__code__ = _format_inline_array.__code__
+
 
 Params: TypeAlias = Dict[str, List[Any]]
 
 
 class TrainableModel(str, Enum):
-    RANDOM_FOREST = "RandomForest"
-    GRADIENT_BOOSTING = "GradientBoosting"
-    XGBOOST = "XGBoost"
-    LIGHTGBM = "LightGBM"
     CATBOOST = "CatBoost"
+    GRADIENT_BOOSTING = "GradientBoosting"
     KERAS_REGRESSOR = "KerasRegressor"
+    LIGHTGBM = "LightGBM"
+    RANDOM_FOREST = "RandomForest"
+    XGBOOST = "XGBoost"
 
     @classmethod
     def values(cls) -> List[str]:
@@ -30,12 +42,12 @@ class TrainableModel(str, Enum):
 class ModelParameters(BaseModel):
     """Model parameter grids for hyperparameter tuning"""
 
-    RandomForest: Params = Field(description="Random Forest parameters", default_factory=lambda: {})
-    GradientBoosting: Params = Field(description="Gradient Boosting parameters", default_factory=lambda: {})
-    XGBoost: Params = Field(description="XGBoost parameters", default_factory=lambda: {})
-    LightGBM: Params = Field(description="LightGBM parameters", default_factory=lambda: {})
     CatBoost: Params = Field(description="CatBoost parameters", default_factory=lambda: {})
+    GradientBoosting: Params = Field(description="Gradient Boosting parameters", default_factory=lambda: {})
     KerasRegressor: Params = Field(description="Keras Regressor parameters", default_factory=lambda: {})
+    LightGBM: Params = Field(description="LightGBM parameters", default_factory=lambda: {})
+    RandomForest: Params = Field(description="Random Forest parameters", default_factory=lambda: {})
+    XGBoost: Params = Field(description="XGBoost parameters", default_factory=lambda: {})
 
     @model_validator(mode="before")
     @classmethod
@@ -56,29 +68,21 @@ class ModelParameters(BaseModel):
 class TrainingConfig(BaseModel):
     """Training configuration parameters"""
 
-    test_size: float = Field(default=0.2, ge=0.1, le=0.5, description="Test set size")
-    random_state: int = Field(default=42, description="Random state for reproducibility")
-    random_grid_search: bool = Field(default=True, description="Use RandomizedSearchCV instead of GridSearchCV")
     cv_folds: int = Field(default=5, ge=2, le=10, description="Cross-validation folds")
-    time_series_splits: int = Field(default=3, ge=2, le=10, description="Time series cross-validation splits")
-    scoring: str = Field(default="neg_root_mean_squared_error", description="Scoring metric")
     n_jobs: int = Field(default=-1, description="Number of parallel jobs")
+    random_grid_search: bool = Field(default=True, description="Use RandomizedSearchCV instead of GridSearchCV")
+    random_state: int = Field(default=42, description="Random state for reproducibility")
+    scoring: str = Field(default="neg_root_mean_squared_error", description="Scoring metric")
+    test_size: float = Field(default=0.2, ge=0.1, le=0.5, description="Test set size")
+    time_series_splits: int = Field(default=3, ge=2, le=10, description="Time series cross-validation splits")
     verbose: int = Field(default=2, ge=0, le=3, description="Verbosity level")
 
 
 class FeatureConfig(BaseModel):
     """Feature engineering configuration"""
 
-    use_scaling: bool = Field(default=True, description="Apply feature scaling")
     outlier_detection: bool = Field(default=True, description="Enable outlier detection")
     outlier_threshold: float = Field(default=2.0, ge=1.0, le=5.0, description="Outlier detection threshold")
-    use_flight_features: bool = Field(default=True, description="Include flight-related features")
-    # Target transform to apply during training. 'none' = train on raw target,
-    # 'log1p' = train on np.log1p(target) and inverse-transform predictions.
-    target_transform: Literal["none", "log1p"] = Field(
-        default="none",
-        description='Target transform to use for training/inference: "none" or "log1p"',
-    )
     # If set, use this percentile of the strictly-positive training targets
     # as the floor for predictions (value between 0 and 100). When `null` or
     # not set, the strict minimum positive target is used instead.
@@ -88,6 +92,14 @@ class FeatureConfig(BaseModel):
         le=100.0,
         description="Percentile (0-100) of positive training targets to use as prediction floor",
     )
+    # Target transform to apply during training. 'none' = train on raw target,
+    # 'log1p' = train on np.log1p(target) and inverse-transform predictions.
+    target_transform: Literal["none", "log1p"] = Field(
+        default="none",
+        description='Target transform to use for training/inference: "none" or "log1p"',
+    )
+    use_flight_features: bool = Field(default=True, description="Include flight-related features")
+    use_scaling: bool = Field(default=True, description="Apply feature scaling")
 
     @field_validator("target_floor_percentile", mode="before")
     @classmethod
@@ -108,20 +120,20 @@ class IOConfig(BaseModel):
     """Output configuration"""
 
     data_dir: Path = Field(default=Path("data"), description="Directory to save data files")
-    submission_dir: Path = Field(default=Path("submissions"), description="Directory to save submission files")
+    model_version: int = Field(default=1, ge=1, description="Model version number")
     save_cv_results: bool = Field(default=True, description="Save cross-validation results")
     save_predictions: bool = Field(default=True, description="Save prediction results")
-    model_version: int = Field(default=1, ge=1, description="Model version number")
+    submission_dir: Path = Field(default=Path("submissions"), description="Directory to save submission files")
 
 
 class ModelConfig(BaseModel):
     """Complete model configuration"""
 
-    model_parameters: ModelParameters = Field(default_factory=ModelParameters)
-    training: TrainingConfig = Field(default_factory=TrainingConfig)
     features: FeatureConfig = Field(default_factory=FeatureConfig)
-    selection: SelectionConfig = Field(default_factory=SelectionConfig)
     io: IOConfig = Field(default_factory=IOConfig)
+    model_parameters: ModelParameters = Field(default_factory=ModelParameters)
+    selection: SelectionConfig = Field(default_factory=SelectionConfig)
+    training: TrainingConfig = Field(default_factory=TrainingConfig)
 
     @classmethod
     def from_toml(cls, config_path: Path) -> "ModelConfig":
