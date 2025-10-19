@@ -67,7 +67,7 @@ primary_metric = "rmse"
 [training]
 cv_folds = 5
 n_jobs = -1
-random_grid_search = true
+optimization_engine = "grid_search"
 random_state = 42
 scoring = "neg_root_mean_squared_error"
 test_size = 0.2
