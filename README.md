@@ -3,10 +3,45 @@
 A Python project for machine learning with Apache Parquet data for the
 [PRC Data Challenge 2025](https://ansperformance.eu/study/data-challenge/dc2025/).
 
+**📋 Features:** Comprehensive ML pipeline with multiple optimization strategies,
+ICAO-compliant outlier detection, and automated hyperparameter tuning.
+
+**📊 Visual Documentation:** This README includes interactive Mermaid diagrams
+to illustrate workflows and system architecture.
+
 ## Links
 
 - [Datasets](https://s3-console.opensky-network.org/browser/prc-2025-datasets)
 - [Submissions](https://s3-console.opensky-network.org/browser/prc-2025-zestful-volcano)
+
+## Table of Contents
+
+- [Quick Start](#quick-start)
+  - [Prerequisites](#prerequisites)
+  - [Installation](#installation)
+  - [Optional: GPU Acceleration](#optional-gpu-acceleration)
+- [Data Requirements](#data-requirements)
+  - [Input Data Structure](#input-data-structure)
+  - [Generated Outputs](#generated-outputs)
+- [How It Works](#how-it-works)
+  - [Pipeline Overview](#pipeline-overview)
+  - [Supported Models](#supported-models)
+- [Feature Engineering](#feature-engineering)
+  - [Process Overview](#process-overview)
+  - [Extracted Features](#extracted-features)
+- [Project Structure](#project-structure)
+  - [Key Modules](#key-modules)
+- [Customization](#customization)
+  - [Model Tuning](#model-tuning)
+  - [Dynamic Model Parameter Grids](#dynamic-model-parameter-grids)
+  - [Hyperparameter Optimization Strategies](#hyperparameter-optimization-strategies)
+  - [Data Preprocessing](#data-preprocessing)
+  - [Configuration Options](#configuration-options)
+- [Additional Information](#additional-information)
+  - [ICAO-based Outlier Detection](#icao-based-outlier-detection)
+  - [Preventing Zero Predictions](#preventing-zero-predictions-minimum-positive-target-clipping)
+  - [Using a log1p Target Transform](#using-a-log1p-target-transform-recommended)
+- [License](#license)
 
 ## Quick Start
 
@@ -117,6 +152,43 @@ The `playbook.ipynb` notebook executes the following steps:
 4. **Evaluation** - Select best model based on RMSE metric
 5. **Prediction Generation** - Create submission files for evaluation
 
+```mermaid
+flowchart TD
+    A[📁 Raw Data Files] --> B[🔍 Data Loading & Inspection]
+    B --> C[⚙️ Feature Engineering]
+    C --> D[🤖 Model Training]
+    D --> E[📊 Model Evaluation]
+    E --> F[🎯 Best Model Selection]
+    F --> G[🔮 Prediction Generation]
+    G --> H[📤 Submission Files]
+
+    subgraph "Input Data"
+        A1[apt.parquet]
+        A2[fuel_train.parquet]
+        A3[flightlist_train.parquet]
+        A4[flights_train/*.parquet]
+        A5[ICAO PDF]
+    end
+
+    subgraph "Generated Artifacts"
+        H1[best_fuel_model.pkl]
+        H2[feature_cols.pkl]
+        H3[label_encoders.pkl]
+        H4[submission_v*.parquet]
+    end
+
+    A --> A1
+    A --> A2
+    A --> A3
+    A --> A4
+    A --> A5
+
+    G --> H1
+    G --> H2
+    G --> H3
+    G --> H4
+```
+
 ### Supported Models
 
 The project trains and compares multiple models:
@@ -158,6 +230,56 @@ The feature extraction process includes:
 4. **Aircraft Features** - Aircraft type encoding and flight metadata
 5. **ICAO Methodology Integration** - Outlier detection and validation based on
    the ICAO Carbon Emissions Calculator methodology
+
+<!-- markdownlint-disable MD013 -->
+```mermaid
+flowchart LR
+    subgraph "Raw Data Sources"
+        A1[🛩️ flightlist_train.parquet]
+        A2[🛬 apt.parquet]
+        A3[🛤️ flights_train/*.parquet]
+        A4[⛽ fuel_train.parquet]
+        A5[📋 ICAO PDF]
+    end
+
+    subgraph "Feature Engineering Pipeline"
+        B1[🔄 Trajectory Processing]
+        B2[📏 Distance Calculations]
+        B3[⏱️ Temporal Features]
+        B4[✈️ Aircraft Features]
+        B5[🚨 ICAO Outlier Detection]
+    end
+
+    subgraph "Feature Categories"
+        C1[📍 Spatial Features<br/>• Ground distance<br/>• Flight distance<br/>• Altitude change]
+        C2[⏳ Temporal Features<br/>• Flight duration<br/>• Segment timing]
+        C3[🏷️ Categorical Features<br/>• Aircraft type<br/>• Flight metadata]
+        C4[⚡ Derived Features<br/>• Fuel kg per nm<br/>• Efficiency metrics]
+    end
+
+    subgraph "Output"
+        D1[📊 features_train.parquet]
+    end
+
+    A1 --> B1
+    A2 --> B2
+    A3 --> B1
+    A3 --> B2
+    A4 --> B4
+    A5 --> B5
+
+    B1 --> C2
+    B2 --> C1
+    B3 --> C2
+    B4 --> C3
+    B5 --> C4
+
+    C1 --> D1
+    C2 --> D1
+    C3 --> D1
+    C4 --> D1
+```
+<!-- markdownlint-enable MD013 -->
 
 ### Extracted Features
 
@@ -215,6 +337,51 @@ The implementation supports three hyperparameter optimization strategies:
 - **Bayesian Optimization** (`optuna`): Uses Tree-structured Parzen Estimator
   (TPE) for intelligent parameter search. Most efficient for complex optimization
   landscapes and limited computational budgets.
+
+<!-- markdownlint-disable MD013 -->
+```mermaid
+flowchart TD
+    A[📊 Features Dataset] --> B[🔄 Train/Test Split]
+    B --> C[🎯 Target Transform<br/>log1p if enabled]
+
+    C --> D{🤖 Model Selection}
+
+    D --> D1[🌲 Random Forest]
+    D --> D2[📈 Gradient Boosting]
+    D --> D3[⚡ XGBoost]
+    D --> D4[🐱 CatBoost]
+    D --> D5[💡 LightGBM]
+    D --> D6[🧠 KerasRegressor]
+
+    D1 --> E[⚙️ Hyperparameter<br/>Optimization]
+    D2 --> E
+    D3 --> E
+    D4 --> E
+    D5 --> E
+    D6 --> E
+
+    E --> F{🔍 Optimization Engine}
+    F -->|Small Space| F1[🔍 Grid Search<br/>GridSearchCV]
+    F -->|Medium Space| F2[🎲 Random Search<br/>RandomizedSearchCV]
+    F -->|Large Space| F3[🧠 Bayesian<br/>Optuna]
+
+    F1 --> G[📊 Cross-Validation<br/>TimeSeriesSplit]
+    F2 --> G
+    F3 --> G
+
+    G --> H[🏆 Best Model Selection<br/>by RMSE/MAE/CV-RMSE]
+    H --> I[💾 Model Artifacts<br/>• best_model.pkl<br/>• feature_cols.pkl<br/>• encoders.pkl]
+
+    subgraph "Memory Management"
+        J[🧠 Memory Estimation]
+        K[⚠️ Auto-Switch to<br/>Random Search if needed]
+    end
+
+    E --> J
+    J --> K
+    K --> F
+```
+<!-- markdownlint-enable MD013 -->
 
 #### Dynamic model parameter grids
 
@@ -281,6 +448,42 @@ resources and parameter space size:
 - Configure with `optimization_trials` and optional `optimization_timeout`
 - Supports early stopping and pruning of unpromising trials
 
+<!-- markdownlint-disable MD013 -->
+```mermaid
+flowchart TD
+    A[🎯 Hyperparameter Optimization] --> B{Parameter Space Size?}
+
+    B -->|Small <br/>< 1000 combinations| C[🔍 Grid Search]
+    B -->|Medium <br/>1000-10000 combinations| D[🎲 Random Search]
+    B -->|Large/Expensive <br/>> 10000 combinations| E[🧠 Bayesian Optimization<br/>Optuna]
+
+    C --> C1[✅ Exhaustive Search<br/>✅ Guaranteed Optimum<br/>✅ Deterministic<br/>❌ Computationally Expensive]
+
+    D --> D1[✅ Efficient Sampling<br/>✅ Good for High Dimensions<br/>✅ Configurable Trials<br/>⚖️ Balanced Cost/Performance]
+
+    E --> E1[✅ Intelligent Search<br/>✅ Learns from History<br/>✅ Early Stopping<br/>✅ Most Efficient for Complex Models]
+
+    subgraph "Configuration Examples"
+        F1["`**Grid Search**
+        optimization_engine = 'grid_search'
+        # Uses all combinations`"]
+
+        F2["`**Random Search**
+        optimization_engine = 'random_grid_search'
+        optimization_trials = 100`"]
+
+        F3["`**Optuna**
+        optimization_engine = 'optuna'
+        optimization_trials = 50
+        optimization_timeout = 3600`"]
+    end
+
+    C1 --> F1
+    D1 --> F2
+    E1 --> F3
+```
+<!-- markdownlint-enable MD013 -->
+
 Example configurations:
 
 ```toml
@@ -317,6 +520,50 @@ The preprocessing pipeline includes:
 
 Configuration is managed via `config.toml`. Below are the main sections and
 important fields you may want to change:
+
+```mermaid
+mindmap
+  root)🔧 config.toml(
+    🏃 training
+      test_size
+      random_state
+      cv_folds
+      time_series_splits
+      optimization_engine
+        grid_search
+        random_grid_search
+        optuna
+      optimization_trials
+      optimization_timeout
+      scoring
+      verbose
+    ⚙️ features
+      use_scaling
+      outlier_detection
+      use_flight_features
+      target_transform
+        none
+        log1p
+      target_floor_percentile
+    🤖 model_parameters
+      RandomForest
+      GradientBoosting
+      XGBoost
+      LightGBM
+      CatBoost
+      KerasRegressor
+    💾 io
+      data_dir
+      submission_dir
+      save_cv_results
+      save_predictions
+      model_version
+    🎯 selection
+      primary_metric
+        rmse
+        mae
+        cv_rmse
+```
 
 - `[training]`
 
