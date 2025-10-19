@@ -3,6 +3,7 @@
 # pyright: basic
 
 import json
+import traceback
 from functools import partial
 from pathlib import Path
 from typing import Any, Dict, Generator, List, NamedTuple, TypeAlias
@@ -13,13 +14,13 @@ import lightgbm as lgb
 import numpy as np
 import optuna
 import pandas as pd
+import psutil
 import xgboost as xgb
 from sklearn.base import clone
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, TimeSeriesSplit, cross_val_score, train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
-from tqdm import tqdm
 
 try:
     import keras
@@ -254,11 +255,11 @@ def check_memory_requirements(X: pd.DataFrame, conf: config.ModelConfig, model: 
     cv_folds = conf.training.cv_folds
 
     # Rough estimate of memory usage
-    estimated_memory_gb = (n_samples * n_features * grid_size * cv_folds * 8) / (1024**3)
+    estimated_memory = n_samples * n_features * grid_size * cv_folds * 8
 
-    if estimated_memory_gb > 8:  # 8GB threshold
-        print(f"⚠️ High memory usage estimated: {estimated_memory_gb:.1f}GB")
-        print("💡 Consider using RandomizedSearchCV or reducing parameter grid size")
+    memory = psutil.virtual_memory()
+    if estimated_memory > memory.available * 95 // 100:
+        print(f"⚠️ High memory usage estimated: {estimated_memory / (1024**3):.1f}GB")
         return False
 
     return True
@@ -365,26 +366,19 @@ def train_model(
     if model not in param_grids:
         raise ValueError(f"No parameters found for {model}")
 
-    # Check parameter grid size for memory considerations
-    grid_size = conf.model_parameters.estimate_grid_size(model.value)
-    if conf.training.optimization_engine == "grid_search" and grid_size > 1000:
-        print(
-            f"⚠️ Large parameter grid detected ({grid_size} combinations). Consider using RandomizedSearchCV or reducing grid size."
-        )
-
     # Check memory requirements
-    if not check_memory_requirements(X, conf, model):
-        print("⚠️ High memory usage detected. Switching to RandomizedSearchCV with reduced iterations.")
+    optimization_engine = conf.training.optimization_engine
+    n_iter = conf.training.optimization_trials
+    grid_size = conf.model_parameters.estimate_grid_size(model.value)
+    if not check_memory_requirements(X, conf, model) and optimization_engine == "grid_search":
         optimization_engine = "random_grid_search"
         n_iter = min(conf.training.optimization_trials, grid_size // 4)
-    else:
-        optimization_engine = conf.training.optimization_engine
-        n_iter = conf.training.optimization_trials
+        print(f"⚠️ High memory usage detected. Switching to RandomizedSearchCV with reduced iterations ({n_iter}).")
 
     print(f"🔄 Training {model.value} with optimization engine {optimization_engine}...")
-    print(f"📊 Parameter grid size: {grid_size} combinations")
     match optimization_engine:
         case "grid_search":
+            print(f"📊 Parameter grid size: {grid_size} combinations")
             grid = GridSearchCV(
                 estimator=models[model],
                 param_grid=param_grids[model],
@@ -553,8 +547,6 @@ def train_models(
 
         results: TrainingInfo = {}
         done: Dict[config.TrainableModel, bool] = {}
-        progressbar = tqdm(total=len(config.TrainableModel), desc="Training models", unit="model")
-
         # Initial yield to prime the generator
         request = yield None
 
@@ -564,8 +556,7 @@ def train_models(
                 request = yield None
                 continue
 
-            progressbar.update(1)
-            progressbar.set_description(f"Training {request.value}")
+            print(f"🔄 Starting training for model: {request.value}")
 
             if request in done:
                 print(f"⚠️ Model {request.value} already trained, skipping")
@@ -588,22 +579,18 @@ def train_models(
             except Exception as e:
                 done[request] = False
                 print(f"❌ Unexpected error training {request.value}: {e}")
-                import traceback
-
                 print(f"🔍 Traceback: {traceback.format_exc()}")
 
             finally:
                 request = yield None
 
-        progressbar.close()
-
-        if len(done) != len(config.TrainableModel):
-            raise RuntimeError("Training incomplete - not all models were processed")
-
         if len(results) == 0:
             raise RuntimeError("No models were trained - all were skipped or failed")
 
-        print("✅ All models processed")
+        if len(done) != len(config.TrainableModel):
+            print("⚠️ Warning: Not all models were processed")
+
+        print(f"✅ Models processed: {sum((done[e] for e in done))}/{len(done)}")
         yield results
         return results
 
@@ -685,12 +672,6 @@ def save_best_model_artifacts(
     # Save configuration
     conf.save_to_toml(model_output_dir / "config.toml")
 
-    # Save performance report
-    if results:
-        performance_report = create_performance_report(results, conf)
-        (model_output_dir / "performance_report.txt").write_text(performance_report)
-        print("📋 Performance report saved")
-
     if conf.io.save_cv_results:
         (model_output_dir / "cv_results.json").write_text(
             json.dumps(
@@ -700,6 +681,7 @@ def save_best_model_artifacts(
             )
         )
 
+    # Move Optuna database file if exists
     optuna_db_path = Path(f"optuna_study_v{conf.io.model_version}.db")
     if optuna_db_path.exists():
         optuna_db_path.rename(model_output_dir / optuna_db_path.name)
@@ -713,65 +695,3 @@ def save_best_model_artifacts(
     )
 
     return best_model_name
-
-
-def create_performance_report(results: TrainingInfo, conf: config.ModelConfig) -> str:
-    """Create a formatted performance report for all trained models"""
-
-    report_lines = [
-        "=" * 80,
-        "🎯 MODEL PERFORMANCE REPORT",
-        "=" * 80,
-        "",
-        f"Primary Metric: {conf.selection.primary_metric.upper()}",
-        f"Target Transform: {conf.features.target_transform}",
-        f"Optimization Engine: {conf.training.optimization_engine}",
-        "",
-        "📊 Results Summary:",
-        "-" * 40,
-    ]
-
-    # Sort results by primary metric
-    metric_key = conf.selection.primary_metric
-    if metric_key == "rmse":
-        sorted_results = sorted(results.items(), key=lambda x: x[1].rmse)
-    elif metric_key == "mae":
-        sorted_results = sorted(results.items(), key=lambda x: x[1].mae)
-    elif metric_key == "cv_rmse":
-        sorted_results = sorted(results.items(), key=lambda x: x[1].cv_rmse)
-    else:
-        sorted_results = sorted(results.items(), key=lambda x: x[1].rmse)
-
-    for i, (model_name, result) in enumerate(sorted_results, 1):
-        rank_icon = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else f"{i}."
-        report_lines.extend(
-            [
-                f"{rank_icon} {model_name}:",
-                f"   RMSE: {result.rmse:.4f}",
-                f"   MAE:  {result.mae:.4f}",
-                f"   CV:   {result.cv_rmse:.4f} ± {result.cv_std:.4f}",
-                "",
-            ]
-        )
-
-    # Add feature importance summary for best model
-    best_model_name = sorted_results[0][0]
-    best_result = sorted_results[0][1]
-
-    if best_result.feature_importances:
-        report_lines.extend(
-            [
-                f"🏆 Best Model ({best_model_name}) - Top Features:",
-                "-" * 40,
-            ]
-        )
-
-        top_features = list(best_result.feature_importances.items())[:10]
-        for feature, importance in top_features:
-            report_lines.append(f"   {feature}: {importance:.4f}")
-
-        report_lines.append("")
-
-    report_lines.extend(["=" * 80, ""])
-
-    return "\n".join(report_lines)

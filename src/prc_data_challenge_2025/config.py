@@ -57,7 +57,7 @@ class ModelParameters(BaseModel):
         model_params = getattr(self, model_name, {})
         if not model_params:
             return 0
-        
+
         size = 1
         for param_values in model_params.values():
             if isinstance(param_values, list) and param_values:
@@ -88,8 +88,8 @@ class TrainingConfig(BaseModel):
     optimization_engine: OptimizationEngine = Field(
         default="random_grid_search", description="Hyperparameter optimization engine"
     )
-    optimization_trials: int = Field(default=50, ge=10, le=500, description="Number of optimization trials")
     optimization_timeout: Optional[float] = Field(default=None, ge=60.0, description="Optimization timeout in seconds")
+    optimization_trials: int = Field(default=50, ge=10, le=500, description="Number of optimization trials")
     random_state: int = Field(default=42, description="Random state for reproducibility")
     scoring: str = Field(default="neg_root_mean_squared_error", description="Scoring metric")
     test_size: float = Field(default=0.2, ge=0.1, le=0.5, description="Test set size")
@@ -220,49 +220,35 @@ class ModelConfig(BaseModel):
     @model_validator(mode="after")
     def validate_configuration_consistency(self) -> "ModelConfig":
         """Validate that configuration settings are consistent and logical"""
-        
+
         # Validate optimization engine compatibility
         if self.training.optimization_engine == "optuna" and self.training.optimization_trials < 10:
             raise ValueError("Optuna requires at least 10 trials for meaningful optimization")
-        
+
         # Validate cross-validation settings
         if self.training.cv_folds > self.training.time_series_splits:
             print("⚠️ Warning: cv_folds > time_series_splits may cause issues with time series data")
-        
+
         # Validate target transform settings
         if self.features.target_floor_percentile is not None and self.features.target_transform != "log1p":
             print("💡 Info: target_floor_percentile is most useful with log1p transform")
-        
+
         # Check for reasonable test size
         if self.training.test_size > 0.3:
             print("⚠️ Warning: Large test size (>30%) may reduce training data effectiveness")
-        
-        return self
 
-    def health_check(self) -> List[str]:
-        """Run health checks on the configuration and return warnings/issues"""
-        issues: List[str] = []
-        
-        # Check for empty parameter grids
-        for model_name in TrainableModel.values():
-            params = getattr(self.model_parameters, model_name, {})
-            if not params:
-                issues.append(f"⚠️ No parameters defined for {model_name}")
-        
-        # Check for reasonable parameter ranges
-        grid_sizes = {
-            model: self.model_parameters.estimate_grid_size(model)
-            for model in TrainableModel.values()
-        }
-        
+        grid_sizes = {model: self.model_parameters.estimate_grid_size(model) for model in TrainableModel.values()}
         large_grids = [model for model, size in grid_sizes.items() if size > 5000]
         if large_grids and self.training.optimization_engine == "grid_search":
-            issues.append(f"⚠️ Very large parameter grids detected: {large_grids}")
-        
-        # Check timeout vs trials for Optuna
-        if (self.training.optimization_engine == "optuna" and 
-            self.training.optimization_timeout is not None and 
-            self.training.optimization_timeout < self.training.optimization_trials * 5):
-            issues.append("⚠️ Optuna timeout may be too short for the number of trials")
-        
-        return issues
+            print(f"⚠️ Warning: Very large parameter grids detected: {large_grids}. Consider using random_grid_search.")
+
+        if (
+            self.training.optimization_engine == "optuna"
+            and self.training.optimization_timeout is not None
+            and self.training.optimization_timeout < self.training.optimization_trials * 5
+        ):
+            print(
+                "⚠️ Warning: Optuna timeout may be too short for the number of trials. Consider increasing timeout or reducing trials."
+            )
+
+        return self

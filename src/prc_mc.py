@@ -46,10 +46,10 @@ class BucketObject(Object):
 class MinioClient(Minio):
     """MinIO client wrapper"""
 
-    def __init__(self):
+    def __init__(self, argv: List[str] | None = None):
         """MinIO client wrapper"""
         self._load_env_file()
-        self._parse_args()
+        self._parse_args(argv)
 
         if self.args.access_key is None or self.args.secret_key is None:
             print("MINIO access/secret key not provided; attempting anonymous access")
@@ -140,7 +140,8 @@ class MinioClient(Minio):
                 failed += 1
 
         print(
-            f"Finished. Downloaded={downloaded:,d}, failed={failed:,d}, skipped={skipped:,d}. Directory: {self.args.download_path.resolve()}"
+            f"Finished. Downloaded={downloaded:,d}, failed={failed:,d}, skipped={skipped:,d}. "
+            f"Directory: {self.args.download_path.resolve().relative_to(Path.cwd())}"
         )
 
     def _upload(self):
@@ -181,7 +182,8 @@ class MinioClient(Minio):
                 failed += 1
 
         print(
-            f"Upload complete. Uploaded={uploaded:,d}, failed={failed:,d}, skipped={skipped:,d}. Directory: {self.args.upload_path.resolve()}"
+            f"Upload complete. Uploaded={uploaded:,d}, failed={failed:,d}, skipped={skipped:,d}. "
+            f"Directory: {self.args.upload_path.resolve().relative_to(Path.cwd())}"
         )
 
     def _load_env_file(self):
@@ -206,7 +208,7 @@ class MinioClient(Minio):
 
         dotenv.load_dotenv(stream=StringIO("\n".join(lines) + "\n"))
 
-    def _parse_args(self):
+    def _parse_args(self, argv: List[str] | None = None):
         """Parse command-line arguments
 
         Returns:
@@ -299,7 +301,7 @@ class MinioClient(Minio):
             propagate=partial(propagate, uploader),
         )
 
-        self.args = common_parser.parse_args()
+        self.args = common_parser.parse_args(argv)
 
         # propagate global arguments from subparser to main args
         if "command" in vars(self.args):
@@ -318,7 +320,7 @@ class MinioClient(Minio):
         self.args.func()
 
 
-def execute_minio_client():
+def execute_minio_client(argv: List[str] | None = None):
     """Execute the MinIO client"""
-    client = MinioClient()
+    client = MinioClient(argv)
     client.execute()

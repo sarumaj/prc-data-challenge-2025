@@ -50,6 +50,7 @@
     "overfitting",
     "Parzen",
     "pathlib",
+    "psutil",
     "pyarrow",
     "pydantic",
     "pymupdf",
