@@ -4,14 +4,17 @@
 
 import json
 from functools import partial
+from pathlib import Path
 from typing import Any, Dict, Generator, List, NamedTuple, TypeAlias
 
 import catboost as cb
 import joblib
 import lightgbm as lgb
 import numpy as np
+import optuna
 import pandas as pd
 import xgboost as xgb
+from sklearn.base import clone
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
 from sklearn.metrics import mean_absolute_error, mean_squared_error
 from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, TimeSeriesSplit, cross_val_score, train_test_split
@@ -27,6 +30,118 @@ except ImportError:
     TENSORFLOW_AVAILABLE = False
 
 from . import config, preprocessing
+
+
+class OptunaSearchSpace:
+    """Optuna-based hyperparameter optimization that mimics GridSearchCV/RandomizedSearchCV API"""
+
+    def __init__(
+        self,
+        estimator: Any,
+        param_distributions: Dict[str, List[Any]],
+        cv: Any,
+        scoring: str,
+        n_trials: int = 100,
+        verbose: int = 0,
+        random_state: int | None = None,
+        timeout: float | None = None,
+        storage: str | None = None,
+        study_name: str | None = None,
+    ):
+        """Initialize OptunaSearchSpace with GridSearchCV-like interface
+
+        Args:
+            estimator: The model to optimize
+            param_distributions: Parameter search space (similar to GridSearchCV param_grid)
+            cv: Cross-validation strategy
+            scoring: Scoring metric (e.g., 'neg_mean_squared_error')
+            n_trials: Number of optimization trials
+            verbose: Verbosity level
+            random_state: Random state for reproducibility
+            timeout: Maximum time for optimization in seconds
+            storage: Optional storage URL for Optuna study
+            study_name: Optional name for the Optuna study
+        """
+        self.estimator = estimator
+        self.param_distributions = param_distributions
+        self.cv = cv
+        self.scoring = scoring
+        self.n_trials = n_trials
+        self.verbose = verbose
+        self.random_state = random_state
+        self.timeout = timeout
+        self.storage = storage
+        self.study_name = study_name
+
+        # These will be set after fitting
+        self.best_estimator_: Any = None
+        self.best_params_: Dict[str, Any] = {}
+        self.best_score_: float = float("-inf")
+        self.study_: optuna.Study | None = None
+
+    def _suggest_params(self, trial: optuna.Trial) -> Dict[str, Any]:
+        """Convert parameter distributions to Optuna suggestions"""
+        params: Dict[str, Any] = {}
+        for param_name, param_values in self.param_distributions.items():
+            if all(isinstance(v, int) for v in param_values):
+                params[param_name] = trial.suggest_int(param_name, min(param_values), max(param_values))
+            elif all(isinstance(v, float) for v in param_values):
+                params[param_name] = trial.suggest_float(param_name, min(param_values), max(param_values))
+            else:
+                params[param_name] = trial.suggest_categorical(param_name, param_values)
+        return params
+
+    def _objective(self, trial: optuna.Trial, X: pd.DataFrame, y: pd.Series | np.ndarray) -> float:
+        """Objective function for Optuna optimization"""
+        params = self._suggest_params(trial)
+
+        estimator = clone(self.estimator)
+        estimator.set_params(**params)
+
+        try:
+            scores = cross_val_score(estimator, X, y, cv=self.cv, scoring=self.scoring, n_jobs=1)
+            return scores.mean()
+        except Exception as e:
+            if self.verbose > 0:
+                print(f"Trial failed with params {params}: {e}")
+            return float("-inf") if "neg_" in self.scoring else float("inf")
+
+    def fit(self, X: pd.DataFrame, y: pd.Series | np.ndarray) -> "OptunaSearchSpace":
+        """Fit the model using Optuna optimization"""
+
+        direction = "maximize" if "neg_" in self.scoring else "minimize"
+        sampler = optuna.samplers.TPESampler(seed=self.random_state)
+        self.study_ = optuna.create_study(
+            direction=direction,
+            sampler=sampler,
+            storage=self.storage,
+            study_name=self.study_name,
+            load_if_exists=True,
+        )
+        objective_with_data = lambda trial: self._objective(trial, X, y)
+
+        if self.verbose > 0:
+            print(f"Starting Optuna optimization with {self.n_trials} trials...")
+
+        self.study_.optimize(
+            objective_with_data,
+            n_trials=self.n_trials,
+            timeout=self.timeout,
+            show_progress_bar=self.verbose > 0,
+        )
+
+        self.best_params_ = self.study_.best_params
+        self.best_score_ = self.study_.best_value
+
+        self.best_estimator_ = clone(self.estimator)
+        self.best_estimator_.set_params(**self.best_params_)
+        self.best_estimator_.fit(X, y)
+
+        if self.verbose > 0:
+            print(f"Best parameters: {self.best_params_}")
+            print(f"Best score: {self.best_score_:.4f}")
+
+        return self
 
 
 class FeatureInfo(NamedTuple):
@@ -131,6 +246,24 @@ def prepare_features(df: pd.DataFrame, conf: config.ModelConfig) -> FeatureInfo:
     return FeatureInfo(feature_cols, le_dict, scaler, X, y)
 
 
+def check_memory_requirements(X: pd.DataFrame, conf: config.ModelConfig, model: config.TrainableModel) -> bool:
+    """Check if current configuration might cause memory issues"""
+
+    n_samples, n_features = X.shape
+    grid_size = conf.model_parameters.estimate_grid_size(model.value)
+    cv_folds = conf.training.cv_folds
+
+    # Rough estimate of memory usage
+    estimated_memory_gb = (n_samples * n_features * grid_size * cv_folds * 8) / (1024**3)
+
+    if estimated_memory_gb > 8:  # 8GB threshold
+        print(f"⚠️ High memory usage estimated: {estimated_memory_gb:.1f}GB")
+        print("💡 Consider using RandomizedSearchCV or reducing parameter grid size")
+        return False
+
+    return True
+
+
 def train_model(
     X: pd.DataFrame,
     y: pd.Series | None,
@@ -232,28 +365,64 @@ def train_model(
     if model not in param_grids:
         raise ValueError(f"No parameters found for {model}")
 
-    print(f"🔄 Training {model.value}...")
+    # Check parameter grid size for memory considerations
+    grid_size = conf.model_parameters.estimate_grid_size(model.value)
+    if conf.training.optimization_engine == "grid_search" and grid_size > 1000:
+        print(
+            f"⚠️ Large parameter grid detected ({grid_size} combinations). Consider using RandomizedSearchCV or reducing grid size."
+        )
 
-    grid = (
-        RandomizedSearchCV(
-            estimator=models[model],
-            param_distributions=param_grids[model],
-            cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
-            scoring=conf.training.scoring,
-            n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
-            verbose=conf.training.verbose,
-            random_state=conf.training.random_state,
-        )
-        if conf.training.random_grid_search
-        else GridSearchCV(
-            estimator=models[model],
-            param_grid=param_grids[model],
-            cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
-            scoring=conf.training.scoring,
-            n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
-            verbose=conf.training.verbose,
-        )
-    )
+    # Check memory requirements
+    if not check_memory_requirements(X, conf, model):
+        print("⚠️ High memory usage detected. Switching to RandomizedSearchCV with reduced iterations.")
+        optimization_engine = "random_grid_search"
+        n_iter = min(conf.training.optimization_trials, grid_size // 4)
+    else:
+        optimization_engine = conf.training.optimization_engine
+        n_iter = conf.training.optimization_trials
+
+    print(f"🔄 Training {model.value} with optimization engine {optimization_engine}...")
+    print(f"📊 Parameter grid size: {grid_size} combinations")
+    match optimization_engine:
+        case "grid_search":
+            grid = GridSearchCV(
+                estimator=models[model],
+                param_grid=param_grids[model],
+                cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
+                scoring=conf.training.scoring,
+                n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
+                verbose=conf.training.verbose,
+            )
+
+        case "random_grid_search":
+            grid = RandomizedSearchCV(
+                estimator=models[model],
+                param_distributions=param_grids[model],
+                n_iter=n_iter,
+                cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
+                scoring=conf.training.scoring,
+                n_jobs=1 if model == config.TrainableModel.CATBOOST else conf.training.n_jobs,
+                verbose=conf.training.verbose,
+                random_state=conf.training.random_state,
+            )
+
+        case "optuna":
+            grid = OptunaSearchSpace(
+                estimator=models[model],
+                param_distributions=param_grids[model],
+                cv=TimeSeriesSplit(n_splits=conf.training.time_series_splits),
+                scoring=conf.training.scoring,
+                n_trials=n_iter,
+                verbose=conf.training.verbose,
+                random_state=conf.training.random_state,
+                timeout=conf.training.optimization_timeout,
+                storage=(f"sqlite:///optuna_study_v{conf.io.model_version}.db"),
+                study_name=model.value,
+            )
+
+        case _:
+            raise ValueError(f"Unsupported optimization engine: {optimization_engine}")
+
     grid.fit(X_train, y_train)
     best_model = grid.best_estimator_
 
@@ -272,12 +441,15 @@ def train_model(
     # Cross-validation
     # Cross-validation scores: when target is transformed, use a wrapper scorer that inverse-transforms predictions
     if conf.features.target_transform == "log1p":
-        # scoring expects negative RMSE; we define a custom scorer that computes RMSE on original scale
+        # Define a custom scorer that computes RMSE on original scale
+        # Note: sklearn's neg_root_mean_squared_error returns negative values for maximization
         def rmse_on_original(estimator, X_val, y_val_transformed):
             y_pred_t = estimator.predict(X_val)
             y_pred = np.expm1(y_pred_t)
             y_true = np.expm1(y_val_transformed)
-            return -np.sqrt(mean_squared_error(y_true, y_pred))
+            rmse_score = np.sqrt(mean_squared_error(y_true, y_pred))
+            # Return negative RMSE to match sklearn's convention for maximization
+            return -rmse_score if conf.training.scoring.startswith("neg_") else rmse_score
 
         cv_scores = cross_val_score(
             best_model,
@@ -295,12 +467,21 @@ def train_model(
             scoring=conf.training.scoring,
         )
 
-    # Get feature importances
+    # Get feature importances with better model support
     feature_importances = None
-    if hasattr(best_model, "feature_importances_"):
-        feature_importances = best_model.feature_importances_  # pyright: ignore[reportAttributeAccessIssue]
-    elif model == config.TrainableModel.CATBOOST:
-        feature_importances = best_model.get_feature_importance()  # pyright: ignore[reportAttributeAccessIssue]
+    try:
+        if hasattr(best_model, "feature_importances_"):
+            feature_importances = best_model.feature_importances_  # pyright: ignore[reportAttributeAccessIssue]
+        elif model == config.TrainableModel.CATBOOST:
+            feature_importances = best_model.get_feature_importance()  # pyright: ignore[reportAttributeAccessIssue]
+        elif hasattr(best_model, "coef_"):
+            # For linear models, use absolute coefficients as importance
+            feature_importances = np.abs(best_model.coef_)  # pyright: ignore[reportAttributeAccessIssue]
+        elif model == config.TrainableModel.KERAS_REGRESSOR and TENSORFLOW_AVAILABLE:
+            # For neural networks, feature importance is not directly available
+            print(f"Feature importances not available for {model.value}")
+    except Exception as e:
+        print(f"Warning: Could not extract feature importances for {model.value}: {e}")
 
     result = ModelResult(
         model_name=model.value,
@@ -397,9 +578,19 @@ def train_models(
                 done[request] = True
                 print(f"✅ Completed training: {request.value}")
 
+            except ValueError as e:
+                done[request] = False
+                print(f"❌ Configuration error for {request.value}: {e}")
+            except MemoryError as e:
+                done[request] = False
+                print(f"❌ Memory error training {request.value}: {e}")
+                print("💡 Consider reducing parameter grid size or using RandomizedSearchCV")
             except Exception as e:
                 done[request] = False
-                print(f"❌ Failed to train {request.value}: {e}")
+                print(f"❌ Unexpected error training {request.value}: {e}")
+                import traceback
+
+                print(f"🔍 Traceback: {traceback.format_exc()}")
 
             finally:
                 request = yield None
@@ -494,6 +685,12 @@ def save_best_model_artifacts(
     # Save configuration
     conf.save_to_toml(model_output_dir / "config.toml")
 
+    # Save performance report
+    if results:
+        performance_report = create_performance_report(results, conf)
+        (model_output_dir / "performance_report.txt").write_text(performance_report)
+        print("📋 Performance report saved")
+
     if conf.io.save_cv_results:
         (model_output_dir / "cv_results.json").write_text(
             json.dumps(
@@ -502,6 +699,10 @@ def save_best_model_artifacts(
                 skipkeys=True,
             )
         )
+
+    optuna_db_path = Path(f"optuna_study_v{conf.io.model_version}.db")
+    if optuna_db_path.exists():
+        optuna_db_path.rename(model_output_dir / optuna_db_path.name)
 
     print(f"Best model: {best_model_name}")
     print(f"Best RMSE: {results[best_model_name].rmse:.2f}")
@@ -512,3 +713,65 @@ def save_best_model_artifacts(
     )
 
     return best_model_name
+
+
+def create_performance_report(results: TrainingInfo, conf: config.ModelConfig) -> str:
+    """Create a formatted performance report for all trained models"""
+
+    report_lines = [
+        "=" * 80,
+        "🎯 MODEL PERFORMANCE REPORT",
+        "=" * 80,
+        "",
+        f"Primary Metric: {conf.selection.primary_metric.upper()}",
+        f"Target Transform: {conf.features.target_transform}",
+        f"Optimization Engine: {conf.training.optimization_engine}",
+        "",
+        "📊 Results Summary:",
+        "-" * 40,
+    ]
+
+    # Sort results by primary metric
+    metric_key = conf.selection.primary_metric
+    if metric_key == "rmse":
+        sorted_results = sorted(results.items(), key=lambda x: x[1].rmse)
+    elif metric_key == "mae":
+        sorted_results = sorted(results.items(), key=lambda x: x[1].mae)
+    elif metric_key == "cv_rmse":
+        sorted_results = sorted(results.items(), key=lambda x: x[1].cv_rmse)
+    else:
+        sorted_results = sorted(results.items(), key=lambda x: x[1].rmse)
+
+    for i, (model_name, result) in enumerate(sorted_results, 1):
+        rank_icon = "🥇" if i == 1 else "🥈" if i == 2 else "🥉" if i == 3 else f"{i}."
+        report_lines.extend(
+            [
+                f"{rank_icon} {model_name}:",
+                f"   RMSE: {result.rmse:.4f}",
+                f"   MAE:  {result.mae:.4f}",
+                f"   CV:   {result.cv_rmse:.4f} ± {result.cv_std:.4f}",
+                "",
+            ]
+        )
+
+    # Add feature importance summary for best model
+    best_model_name = sorted_results[0][0]
+    best_result = sorted_results[0][1]
+
+    if best_result.feature_importances:
+        report_lines.extend(
+            [
+                f"🏆 Best Model ({best_model_name}) - Top Features:",
+                "-" * 40,
+            ]
+        )
+
+        top_features = list(best_result.feature_importances.items())[:10]
+        for feature, importance in top_features:
+            report_lines.append(f"   {feature}: {importance:.4f}")
+
+        report_lines.append("")
+
+    report_lines.extend(["=" * 80, ""])
+
+    return "\n".join(report_lines)

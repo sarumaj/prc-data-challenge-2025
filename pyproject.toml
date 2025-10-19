@@ -45,6 +45,7 @@ dependencies = [
   "minio>=7.2.0",
   "python-dotenv>=1.1.0",
   "tabulate>=0.9.0",
+  "optuna>=4.5.0",
   'tensorflow<2.11; platform_system == "Windows"',
   'tensorflow[and-cuda]>=2.15.0; platform_system == "Linux"',
   'cuml-cu12>=25.10.0; platform_system == "Linux"', # --extra-index-url=https://pypi.nvidia.com

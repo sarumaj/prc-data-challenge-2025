@@ -45,6 +45,7 @@
     "nvidia",
     "onehot",
     "opensky",
+    "optuna",
     "overfitting",
     "pathlib",
     "pyarrow",
