@@ -201,19 +201,28 @@ The feature extraction process includes:
 Fine-tune the model performance by:
 
 1. **Feature Engineering** - Modify the feature extraction process in [`feature_extraction.py`](src/prc_data_challenge_2025/feature_extraction.py)
-2. **Hyper-Parameters** - Adjust parameter grids in [`model.py`](src/prc_data_challenge_2025/model.py)
-3. **Model Selection** - Add new models or modify existing ones
+2. **Hyper-Parameters** - Adjust parameter grids in `config.toml`
+3. **Optimization Strategy** - Choose between grid search, random search, or
+   Bayesian optimization (Optuna)
+4. **Model Selection** - Add new models or modify existing ones
 
-The current implementation uses GridSearchCV for hyperparameter tuning. Consider
-alternatives like RandomizedSearchCV or Bayesian optimization for larger
-parameter spaces.
+The implementation supports three hyperparameter optimization strategies:
+
+- **Grid Search** (`grid_search`): Exhaustive search over all parameter
+  combinations. Ideal for small parameter spaces.
+- **Random Search** (`random_grid_search`): Random sampling from parameter
+  distributions. More efficient for larger parameter spaces.
+- **Bayesian Optimization** (`optuna`): Uses Tree-structured Parzen Estimator
+  (TPE) for intelligent parameter search. Most efficient for complex optimization
+  landscapes and limited computational budgets.
 
 #### Dynamic model parameter grids
 
 Model hyperparameter grids are configured in `config.toml` under
 `[model_parameters.<ModelName>]`. Each supported model has its own subsection
 with lists of candidate values. The training pipeline converts these into the
-format expected by `GridSearchCV` and applies them during model selection.
+format expected by the selected optimization engine (GridSearchCV,
+RandomizedSearchCV, or Optuna) and applies them during model selection.
 
 Supported subsection names (keys in `config.toml`):
 
@@ -245,6 +254,56 @@ For Keras models (`KerasRegressor`) you can provide lists for `hidden_layers`,
 `dropout_rate`, `batch_size`, etc. Values are passed to the scikeras
 wrapper which maps them into the model constructor.
 
+#### Hyperparameter Optimization Strategies
+
+Choose the most appropriate optimization strategy based on your computational
+resources and parameter space size:
+
+**Grid Search** (`optimization_engine = "grid_search"`):
+
+- Exhaustively searches all parameter combinations
+- Guarantees finding the global optimum within the defined grid
+- Best for small parameter spaces (< 1000 combinations)
+- Deterministic results
+
+**Random Search** (`optimization_engine = "random_grid_search"`):
+
+- Randomly samples from parameter distributions
+- More efficient than grid search for high-dimensional spaces
+- Configure with `optimization_trials` parameter
+- Good balance between exploration and computational cost
+
+**Bayesian Optimization** (`optimization_engine = "optuna"`):
+
+- Uses Tree-structured Parzen Estimator (TPE) for intelligent search
+- Learns from previous trials to suggest better parameters
+- Most efficient for expensive model training
+- Configure with `optimization_trials` and optional `optimization_timeout`
+- Supports early stopping and pruning of unpromising trials
+
+Example configurations:
+
+```toml
+# For quick experimentation (small grids)
+[training]
+optimization_engine = "grid_search"
+
+# For larger parameter spaces
+[training]
+optimization_engine = "random_grid_search"
+optimization_trials = 100
+
+# For maximum efficiency with large/expensive models
+[training]
+optimization_engine = "optuna"
+optimization_trials = 50
+optimization_timeout = 3600  # 1 hour
+```
+
+**Memory Management**: The system automatically estimates memory usage and may
+switch from grid search to random search for very large parameter grids to
+prevent out-of-memory errors.
+
 ### Data Preprocessing
 
 The preprocessing pipeline includes:
@@ -264,7 +323,22 @@ important fields you may want to change:
   - `test_size` (float): fraction of data reserved for the test split
   - `random_state` (int): seed for reproducibility
   - `cv_folds` (int): cross-validation folds
-  - `time_series_splits` (int): number of time-series CV splits used in GridSearchCV
+  - `time_series_splits` (int): number of time-series CV splits used in
+    hyperparameter optimization
+  - `optimization_engine` ("grid_search" | "random_grid_search" | "optuna"):
+    hyperparameter optimization strategy
+    - `grid_search`: exhaustive search over all parameter combinations
+      (GridSearchCV)
+    - `random_grid_search`: random sampling from parameter distributions
+      (RandomizedSearchCV)
+    - `optuna`: Bayesian optimization using TPE sampler for efficient search
+  - `optimization_trials` (int): number of trials for RandomizedSearchCV and
+    Optuna (ignored for grid_search)
+  - `optimization_timeout` (float | null): maximum time in seconds for Optuna
+    optimization
+  - `scoring` (str): scoring metric for model evaluation (default:
+    "neg_root_mean_squared_error")
+  - `verbose` (int): verbosity level for training output (0-3)
 
 - `[features]`
 
