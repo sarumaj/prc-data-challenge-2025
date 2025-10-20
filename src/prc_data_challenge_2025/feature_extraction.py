@@ -140,9 +140,8 @@ def extract_features_for_segment(
         return features  # Return only segment features if no flight found
 
     # Extract flight features
-    if not conf.features.use_flight_features:
-        flight_features = extract_flight_features(flight_row, airports_df)
-        features.update(flight_features)
+    flight_features = extract_flight_features(flight_row, airports_df)
+    features.update(flight_features)
 
     # Extract trajectory features
     trajectory_features = extract_trajectory_features(trajectory_df, segment_start, segment_end)
@@ -162,6 +161,10 @@ def extract_features_for_segment(
                 validation_df=outlier_validation_df,
                 threshold=conf.features.outlier_threshold,
             )
+
+    if not conf.features.use_flight_features:
+        for key in flight_features.keys():
+            features.pop(key, None)
 
     return features
 
@@ -201,6 +204,7 @@ def extract_flight_features(flight_row: pd.Series, airports_df: pd.DataFrame) ->
         features["total_ground_distance"] = distance_features.ground_distance
 
     return features
+
 
 
 def extract_trajectory_features(
@@ -264,7 +268,6 @@ def extract_trajectory_features(
     features["segment_ground_distance"] = distance_features.ground_distance
     features["segment_altitude_change"] = distance_features.altitude_change
     features["segment_actual_flight_distance"] = distance_features.actual_flight_distance
-
     return features
 
 
