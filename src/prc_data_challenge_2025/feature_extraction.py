@@ -6,6 +6,7 @@ from typing import Any, Callable, Dict, List, NamedTuple
 import numpy as np
 import pandas as pd
 from geopy.distance import great_circle
+from openap import fuel, mass, prop
 from tqdm import tqdm
 
 from . import config, icao_methodology
@@ -14,10 +15,10 @@ from . import config, icao_methodology
 class DistanceFeatures(NamedTuple):
     """Container for distance calculation results"""
 
-    actual_flight_distance: np.float64
-    altitude_change: np.float64
-    ground_distance: np.float64
-    average_altitude: np.float64
+    actual_flight_distance: float
+    altitude_change: float
+    ground_distance: float
+    average_altitude: float
 
 
 def calculate_gcd(latitude: pd.Series, longitude: pd.Series, altitude: pd.Series) -> DistanceFeatures:
@@ -47,10 +48,10 @@ def calculate_gcd(latitude: pd.Series, longitude: pd.Series, altitude: pd.Series
 
     if len(latitude) < 2 or len(longitude) < 2 or len(altitude) < 2:
         return DistanceFeatures(
-            actual_flight_distance=np.float64(0.0),
-            altitude_change=np.float64(0.0),
-            ground_distance=np.float64(0.0),
-            average_altitude=np.float64(0.0),
+            actual_flight_distance=np.nan,
+            altitude_change=np.nan,
+            ground_distance=np.nan,
+            average_altitude=np.nan,
         )
 
     total_ground_distance = sum(
@@ -132,7 +133,8 @@ def extract_features_for_segment(
     if fuel_kg is not None:
         features["fuel_kg"] = fuel_kg
 
-    features["flight_duration"] = (segment_end - segment_start).total_seconds()
+    common_features = {"flight_duration": (segment_end - segment_start).total_seconds()}
+    features.update(common_features)
 
     # Find matching flight
     flight_row = find_matching_flight(flight_id, segment_start, segment_end, flightlist_df)
@@ -143,8 +145,17 @@ def extract_features_for_segment(
     flight_features = extract_flight_features(flight_row, airports_df)
     features.update(flight_features)
 
+    # Extract aircraft properties
+    aircraft_features = extract_aircraft_properties(flight_row)
+    features.update(aircraft_features)
+
     # Extract trajectory features
-    trajectory_features = extract_trajectory_features(trajectory_df, segment_start, segment_end)
+    trajectory_features = extract_trajectory_features(
+        trajectory_df,
+        segment_start,
+        segment_end,
+        conf.features.consider_acars_data,
+    )
     features.update(trajectory_features)
 
     if (
@@ -152,19 +163,43 @@ def extract_features_for_segment(
         and "segment_actual_flight_distance" in trajectory_features
         and trajectory_features["segment_actual_flight_distance"] > 0
     ):
-        fuel_burn_ratio = fuel_kg / trajectory_features.get("segment_actual_flight_distance", np.nan)
-        features["fuel_kg_per_nm"] = fuel_burn_ratio
+        fuel_burn_ratio_per_nm = (
+            fuel_kg / trajectory_features["segment_actual_flight_distance"]
+            if trajectory_features["segment_actual_flight_distance"] > 0
+            else np.inf
+        )
+        fuel_burn_ratio_per_second = fuel_kg / (
+            features["flight_duration"] if features["flight_duration"] > 0 else np.inf
+        )
+        features["fuel_kg_per_nm"] = fuel_burn_ratio_per_nm
+        features["fuel_kg_per_second"] = fuel_burn_ratio_per_second
         if conf.features.outlier_detection and outlier_validation_df is not None and "aircraft_type" in features:
             features["outlier"] = icao_methodology.is_outlier(
                 aircraft_type=features["aircraft_type"],
-                fuel_kg_per_nm=np.float64(fuel_burn_ratio),
+                fuel_kg_per_nm=np.float64(fuel_burn_ratio_per_nm),
                 validation_df=outlier_validation_df,
                 threshold=conf.features.outlier_threshold,
             )
 
     if not conf.features.use_flight_features:
-        for key in flight_features.keys():
+        for key in flight_features:
             features.pop(key, None)
+            if key in common_features:
+                features.update({key: common_features[key]})
+            if key in aircraft_features and conf.features.use_aircraft_features:
+                features.update({key: aircraft_features[key]})
+            if key in trajectory_features:
+                features.update({key: trajectory_features[key]})
+
+    if not conf.features.use_aircraft_features:
+        for key in aircraft_features:
+            features.pop(key, None)
+            if key in common_features:
+                features.update({key: common_features[key]})
+            if key in flight_features and conf.features.use_flight_features:
+                features.update({key: flight_features[key]})
+            if key in trajectory_features:
+                features.update({key: trajectory_features[key]})
 
     return features
 
@@ -206,9 +241,34 @@ def extract_flight_features(flight_row: pd.Series, airports_df: pd.DataFrame) ->
     return features
 
 
+def extract_aircraft_properties(flight_row: pd.Series) -> Dict[str, Any]:
+    """Add aircraft properties to the features dictionary.
+
+    Args:
+        flight_row (pd.Series): A row from the flightlist DataFrame
+
+    Returns:
+        Dict[str, Any]: Extracted aircraft properties
+    """
+    features: Dict[str, Any] = {}
+
+    properties = prop.aircraft(ac=flight_row["aircraft_type"], use_synonym=True)
+    if properties is None or not isinstance(properties, dict):
+        return features
+
+    features["maximum_takeoff_weight_kg"] = properties.get("mtow", np.nan)
+    features["operating_empty_weight_kg"] = properties.get("oew", np.nan)
+    features["maximum_landing_weight_kg"] = properties.get("mlw", np.nan)
+    features["maximum_fuel_capacity_kg"] = properties.get("mfc", np.nan) * 0.8025  # L to kg conversion
+
+    return features
+
 
 def extract_trajectory_features(
-    trajectory_df: pd.DataFrame | None, segment_start: pd.Timestamp, segment_end: pd.Timestamp
+    trajectory_df: pd.DataFrame | None,
+    segment_start: pd.Timestamp,
+    segment_end: pd.Timestamp,
+    consider_acars_data: bool,
 ) -> Dict[str, Any]:
     """Extract features from trajectory data for a specific time segment.
 
@@ -225,6 +285,10 @@ def extract_trajectory_features(
         return {}
 
     trajectory_df = trajectory_df.copy()
+
+    # Remove ACARS data if present due to its poor reliability
+    if not consider_acars_data and "source" in trajectory_df.columns:
+        trajectory_df.drop(index=trajectory_df[trajectory_df["source"] == "acars"].index, inplace=True)
 
     if not isinstance(trajectory_df.index, pd.DatetimeIndex):
         if "timestamp" in trajectory_df.columns:
@@ -257,9 +321,10 @@ def extract_trajectory_features(
         return {}
 
     features = {
+        "aircraft_type": segment_trajectory["typecode"].mode()[0],
         "flight_duration": (
             segment_trajectory["timestamp"].max() - segment_trajectory["timestamp"].min()
-        ).total_seconds()
+        ).total_seconds(),
     }
     distance_features = calculate_gcd(
         segment_trajectory["latitude"], segment_trajectory["longitude"], segment_trajectory["altitude"]

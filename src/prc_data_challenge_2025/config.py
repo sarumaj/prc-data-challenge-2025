@@ -5,9 +5,10 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple, TypeAlias
 
+import panel as pn
 import tomli
 import tomli_w
-from IPython.display import JSON, DisplayHandle
+from IPython.display import DisplayHandle  # pyright: ignore[reportUnknownVariableType]
 from IPython.display import display as ipy_display  # pyright: ignore[reportUnknownVariableType]
 from pydantic import BaseModel, Field, field_validator, model_validator
 from tomli_w._writer import Context, format_inline_array, format_literal  # pyright: ignore[reportUnknownVariableType]
@@ -100,6 +101,7 @@ class TrainingConfig(BaseModel):
 class FeatureConfig(BaseModel):
     """Feature engineering configuration"""
 
+    consider_acars_data: bool = Field(default=False, description="Consider ACARS data in feature extraction")
     outlier_detection: bool = Field(default=True, description="Enable outlier detection")
     outlier_threshold: float = Field(default=2.0, ge=1.0, le=5.0, description="Outlier detection threshold")
     # If set, use this percentile of the strictly-positive training targets
@@ -117,6 +119,7 @@ class FeatureConfig(BaseModel):
         default="none",
         description='Target transform to use for training/inference: "none" or "log1p"',
     )
+    use_aircraft_features: bool = Field(default=True, description="Include aircraft-related features")
     use_flight_features: bool = Field(default=True, description="Include flight-related features")
     use_scaling: bool = Field(default=True, description="Apply feature scaling")
 
@@ -177,7 +180,7 @@ class ModelConfig(BaseModel):
 
     def display(self) -> DisplayHandle | None:
         """Display the configuration in a readable format"""
-        return ipy_display(JSON(self.serialize(self.model_dump(mode="python"), None), expanded=True))
+        return ipy_display(pn.pane.JSON(self.serialize(self.model_dump(mode="python"), None), depth=2))
 
     @property
     def param_grids(self) -> Dict[TrainableModel, Dict[str, List[Any]]]:

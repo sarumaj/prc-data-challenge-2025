@@ -73,9 +73,10 @@ verbose = 2
 
 [features]
 outlier_detection = true
-outlier_threshold = 2.0
+outlier_threshold = 1.2
 target_floor_percentile = "none"
 target_transform = "log1p"
+use_aircraft_features = true
 use_flight_features = false
 use_scaling = true
 

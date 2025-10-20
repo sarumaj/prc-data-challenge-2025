@@ -1,0 +1,113 @@
+{
+    "CatBoost": {
+        "model_name": "CatBoost",
+        "rmse": 61.77672606075786,
+        "mae": 9.48961715842215,
+        "cv_rmse": -82.55976042383631,
+        "cv_std": 31.5059468718445,
+        "best_params": {
+            "depth": 7,
+            "iterations": 200,
+            "l2_leaf_reg": 1,
+            "learning_rate": 0.09420694258928063,
+            "loss_function": "RMSE",
+            "od_type": "Iter",
+            "od_wait": 50
+        },
+        "feature_importances": {
+            "fuel_kg_per_nm": 59.99423811083289,
+            "segment_actual_flight_distance": 21.26986524768216,
+            "segment_ground_distance": 14.975618214815736,
+            "fuel_kg_per_second": 2.8177312339948153,
+            "maximum_fuel_capacity_kg": 0.3030403864213302,
+            "maximum_landing_weight_kg": 0.22663262958849203,
+            "segment_altitude_change": 0.2067157669495663,
+            "operating_empty_weight_kg": 0.11353368633158195,
+            "segment_average_altitude": 0.08992900588494633,
+            "maximum_takeoff_weight_kg": 0.0026957174985057057
+        }
+    },
+    "GradientBoosting": {
+        "model_name": "GradientBoosting",
+        "rmse": 38.81603883883366,
+        "mae": 8.663673766730998,
+        "cv_rmse": -59.89577442888807,
+        "cv_std": 25.469898356712438,
+        "best_params": {
+            "criterion": "friedman_mse",
+            "learning_rate": 0.043708610696262626,
+            "loss": "squared_error",
+            "max_depth": 5,
+            "n_estimators": 160
+        },
+        "feature_importances": {
+            "fuel_kg_per_nm": 0.7196880199490754,
+            "segment_actual_flight_distance": 0.1606133082085835,
+            "segment_ground_distance": 0.11393007587541938,
+            "fuel_kg_per_second": 0.005637882194241638,
+            "segment_altitude_change": 9.303840695278954e-05,
+            "segment_average_altitude": 2.273745626099443e-05,
+            "maximum_takeoff_weight_kg": 5.336032364338853e-06,
+            "operating_empty_weight_kg": 4.952578134743594e-06,
+            "maximum_landing_weight_kg": 4.006904048290855e-06,
+            "maximum_fuel_capacity_kg": 6.423949189060083e-07
+        }
+    },
+    "RandomForest": {
+        "model_name": "RandomForest",
+        "rmse": 33.77361045147124,
+        "mae": 3.81754667638041,
+        "cv_rmse": -70.84337114693163,
+        "cv_std": 39.17669361120407,
+        "best_params": {
+            "criterion": "friedman_mse",
+            "max_depth": null,
+            "min_samples_leaf": 1,
+            "min_samples_split": 4,
+            "n_estimators": 95
+        },
+        "feature_importances": {
+            "fuel_kg_per_nm": 0.7143788118039516,
+            "segment_ground_distance": 0.14796233705162226,
+            "segment_actual_flight_distance": 0.1327613642321883,
+            "fuel_kg_per_second": 0.004386870178706064,
+            "segment_altitude_change": 0.0003027420308399807,
+            "segment_average_altitude": 0.00011506699285721422,
+            "operating_empty_weight_kg": 3.346166971011301e-05,
+            "maximum_takeoff_weight_kg": 2.1538554445936844e-05,
+            "maximum_fuel_capacity_kg": 1.9107352375890604e-05,
+            "maximum_landing_weight_kg": 1.870013330279267e-05
+        }
+    },
+    "XGBoost": {
+        "model_name": "XGBoost",
+        "rmse": 53.583823677132216,
+        "mae": 7.088349002751806,
+        "cv_rmse": -79.47654377117847,
+        "cv_std": 27.870850986897427,
+        "best_params": {
+            "colsample_bytree": 0.9148130708407327,
+            "eval_metric": "rmse",
+            "gamma": 0,
+            "learning_rate": 0.06754030865601732,
+            "max_depth": 8,
+            "min_child_weight": 2,
+            "n_estimators": 161,
+            "reg_alpha": 0,
+            "reg_lambda": 0.4095921422500154,
+            "subsample": 0.622018062409125
+        },
+        "feature_importances": {
+            "fuel_kg_per_nm": 0.5200889706611633,
+            "segment_actual_flight_distance": 0.266890287399292,
+            "segment_ground_distance": 0.16087444126605988,
+            "fuel_kg_per_second": 0.040028851479291916,
+            "maximum_landing_weight_kg": 0.0042031509801745415,
+            "segment_average_altitude": 0.0026579650584608316,
+            "segment_altitude_change": 0.0020597975235432386,
+            "maximum_takeoff_weight_kg": 0.0012275561457499862,
+            "operating_empty_weight_kg": 0.0010183780686929822,
+            "maximum_fuel_capacity_kg": 0.0009506013593636453
+        }
+    }
+}
