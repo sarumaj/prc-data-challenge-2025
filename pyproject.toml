@@ -50,6 +50,7 @@ dependencies = [
   "openap>=2.4",
   "panel>=1.8.0",
   "jupyter_bokeh>=4.0.0",
+  "airportsdata>=20250909",
   'tensorflow<2.11; platform_system == "Windows"',
   'tensorflow[and-cuda]>=2.15.0; platform_system == "Linux"',
   'cuml-cu12>=25.10.0; platform_system == "Linux"', # --extra-index-url=https://pypi.nvidia.com

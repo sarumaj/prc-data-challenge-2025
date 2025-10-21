@@ -94,7 +94,7 @@ class TrainingConfig(BaseModel):
     random_state: int = Field(default=42, description="Random state for reproducibility")
     scoring: str = Field(default="neg_root_mean_squared_error", description="Scoring metric")
     test_size: float = Field(default=0.2, ge=0.1, le=0.5, description="Test set size")
-    time_series_splits: int = Field(default=3, ge=2, le=10, description="Time series cross-validation splits")
+    time_series_splits: int = Field(default=5, ge=2, le=10, description="Time series cross-validation splits")
     verbose: int = Field(default=2, ge=0, le=3, description="Verbosity level")
 
 
@@ -135,6 +135,9 @@ class FeatureConfig(BaseModel):
 class SelectionConfig(BaseModel):
     """Model selection configuration"""
 
+    aircraft_performance_records: int = Field(
+        default=0, ge=0, description="Number of aircraft performance records to generate for selection"
+    )
     primary_metric: PrimaryMetric = Field(default="rmse", description="Primary selection metric")
 
 
@@ -241,7 +244,7 @@ class ModelConfig(BaseModel):
             print("⚠️ Warning: Large test size (>30%) may reduce training data effectiveness")
 
         grid_sizes = {model: self.model_parameters.estimate_grid_size(model) for model in TrainableModel.values()}
-        large_grids = [model for model, size in grid_sizes.items() if size > 5000]
+        large_grids = [model for model, size in grid_sizes.items() if size > 1000]
         if large_grids and self.training.optimization_engine == "grid_search":
             print(f"⚠️ Warning: Very large parameter grids detected: {large_grids}. Consider using random_grid_search.")
 

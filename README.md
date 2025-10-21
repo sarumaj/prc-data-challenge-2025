@@ -23,6 +23,7 @@ to illustrate workflows and system architecture.
 - [Data Requirements](#data-requirements)
   - [Input Data Structure](#input-data-structure)
   - [Generated Outputs](#generated-outputs)
+  - [Synthetic Training Data Generation](#synthetic-training-data-generation)
 - [How It Works](#how-it-works)
   - [Pipeline Overview](#pipeline-overview)
   - [Supported Models](#supported-models)
@@ -125,7 +126,9 @@ data/
 │   └── ${flight_id}.parquet
 ├── flights_rank/                 # Evaluation trajectory data
 │   └── ${flight_id}.parquet
-└── Methodology ICAO Carbon Emissions Calculator_v13_Final.pdf # Document used for outlier detection
+│   # Document used for outlier detection
+│   # Accessible at https://icec.icao.int/Methodology%20ICAO%20Carbon%20Emissions%20Calculator_v13_Final.pdf
+└── Methodology ICAO Carbon Emissions Calculator_v13_Final.pdf
 ```
 <!-- markdownlint-enable MD013 -->
 
@@ -139,6 +142,65 @@ The pipeline creates these files during execution:
 - `data/label_encoders.pkl` - Categorical encoders
 - `data/feature_scaler.pkl` - Feature scaling parameters
 - `data/submission_v*.parquet` - Prediction results
+- `data/flights_train/gen*.parquet` - Synthetic trajectory data (if enabled)
+- Updated `data/flightlist_train.parquet` and `data/fuel_train.parquet` -
+  Original training data augmented with synthetic records (if enabled)
+
+### Synthetic Training Data Generation
+
+The pipeline supports generating additional synthetic training data using the
+**WRAP (Wind-Realistic Aircraft Performance) kinematic model** from the
+[OpenAP](https://github.com/TUDelft-CNS-ATM/openap) aircraft performance
+library. This feature augments the original training dataset with realistic
+flight trajectories and fuel consumption data.
+
+#### Configuration
+
+Control synthetic data generation via the `aircraft_performance_records`
+parameter in your `config.toml`:
+
+```toml
+[selection]
+aircraft_performance_records = 2  # Number of synthetic flights
+```
+
+#### Generation Process
+
+1. **Aircraft Selection** - Randomly selects aircraft types from OpenAP's
+   comprehensive database
+2. **Route Generation** - Creates realistic flight paths between random airport
+   pairs from your dataset
+3. **Trajectory Synthesis** - Uses OpenAP's FlightGenerator with WRAP kinematic
+   modeling to create:
+   - Realistic altitude profiles
+   - Speed variations throughout flight phases
+   - Proper climb/descent rates
+   - Time-based trajectory points
+4. **Fuel Modeling** - Calculates fuel consumption using OpenAP's physics-based
+   fuel flow models
+5. **Data Integration** - Seamlessly merges synthetic data with original
+   training data
+
+#### Generated Data Structure
+
+Each synthetic flight produces:
+
+- **Trajectory data** (`flights_train/gen*.parquet`) - Complete 4D flight path
+  with timestamps
+- **Flight records** - Added to `flightlist_train.parquet` with metadata
+- **Fuel segments** - Added to `fuel_train.parquet` with consumption data
+
+The synthetic flights are identifiable by their `gen*` flight IDs and
+`"openap"` source tags.
+
+#### Benefits
+
+- **Data Augmentation** - Increases training dataset size for improved model
+  generalization
+- **Coverage Enhancement** - Adds flight scenarios not present in original data
+- **Physics-Based Realism** - Uses validated aircraft performance models
+- **Balanced Representation** - Includes diverse aircraft types and route
+  combinations
 
 ## How It Works
 
@@ -147,15 +209,19 @@ The pipeline creates these files during execution:
 The `playbook.ipynb` notebook executes the following steps:
 
 1. **Data Loading & Inspection** - Load and examine datasets
-2. **Feature Engineering** - Extract meaningful features from trajectory data
-3. **Model Training** - Train and compare multiple machine learning models
-4. **Evaluation** - Select best model based on RMSE metric
-5. **Prediction Generation** - Create submission files for evaluation
+2. **Synthetic Data Generation** (optional) - Generate additional training data
+   using WRAP kinematic model
+3. **Feature Engineering** - Extract meaningful features from trajectory data
+4. **Model Training** - Train and compare multiple machine learning models
+5. **Evaluation** - Select best model based on RMSE metric
+6. **Prediction Generation** - Create submission files for evaluation
 
 ```mermaid
 flowchart TD
     A[📁 Raw Data Files] --> B[🔍 Data Loading & Inspection]
-    B --> C[⚙️ Feature Engineering]
+    B --> S[🔧 Synthetic Data Generation<br/>Optional WRAP Model]
+    S --> C[⚙️ Feature Engineering]
+    B --> C
     C --> D[🤖 Model Training]
     D --> E[📊 Model Evaluation]
     E --> F[🎯 Best Model Selection]
@@ -315,6 +381,9 @@ flowchart LR
   defaults and TOML load/save helpers
 - [`icao_methodology.py`](src/prc_data_challenge_2025/icao_methodology.py) -
   Outlier detection and ICAO methodology helpers used by feature extraction
+- [`data_generation.py`](src/prc_data_challenge_2025/data_generation.py) -
+  Synthetic data generation based on the WRAP kinematic model of the Aircraft
+  Performance Library
 
 ## Customization
 
@@ -563,6 +632,7 @@ mindmap
         rmse
         mae
         cv_rmse
+      aircraft_performance_records
 ```
 
 - `[training]`
@@ -606,6 +676,12 @@ mindmap
   - `save_cv_results` (bool): persist CV results to the model directory
   - `save_predictions` (bool): save generated submission parquet files
 
+- `[selection]`
+  - `primary_metric` ("rmse" | "mae" | "cv_rmse"): metric used for best model
+    selection
+  - `aircraft_performance_records` (int): number of synthetic flight records
+    to generate using OpenAP's WRAP kinematic model (0 = disabled)
+
 Example (partial `config.toml`):
 
 ```toml
@@ -614,6 +690,10 @@ use_scaling = true
 outlier_detection = true
 target_transform = "log1p"
 target_floor_percentile = "null"
+
+[selection]
+primary_metric = "rmse"
+aircraft_performance_records = 2  # Generate 2 synthetic flights
 
 [io]
 submission_dir = "submissions"

@@ -6,9 +6,10 @@ from typing import Dict, List
 import numpy as np
 import pandas as pd
 import pymupdf  # pyright: ignore[reportMissingTypeStubs]
+from geopy.distance import Distance  # pyright: ignore[reportMissingTypeStubs]
 
 
-def calculate_gcd_correction_factor(distance_nm: float) -> float:
+def calculate_gcd_correction_factor(distance: Distance) -> float:
     """
     Calculate the Great Circle Distance (GCD) correction factor.
 
@@ -18,7 +19,8 @@ def calculate_gcd_correction_factor(distance_nm: float) -> float:
     Returns:
         float: The correction factor to be applied to the distance in the range [1.0, 2.0).
     """
-    distance_km = distance_nm * 1.852  # Convert nm to km
+    distance_km = float(distance.kilometers)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    distance_nm = float(distance.nautical)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     if distance_km <= 0:
         return 1.0
 

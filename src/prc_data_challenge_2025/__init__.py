@@ -5,6 +5,7 @@ import os
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "1"
 os.environ["AUTOGRAPH_VERBOSITY"] = "1"
 
-from . import explore, icao_methodology, model, predict, preprocessing
+from . import data_generation, explore, icao_methodology, model, predict, preprocessing
 
-__all__ = ["explore", "model", "predict", "preprocessing", "icao_methodology"]
+# isort: list
+__all__ = ["data_generation", "explore", "icao_methodology", "model", "predict", "preprocessing"]

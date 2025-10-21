@@ -5,8 +5,8 @@ from typing import Any, Callable, Dict, List, NamedTuple
 
 import numpy as np
 import pandas as pd
-from geopy.distance import great_circle
-from openap import fuel, mass, prop
+from geopy.distance import Distance, great_circle
+from openap import prop
 from tqdm import tqdm
 
 from . import config, icao_methodology
@@ -62,7 +62,8 @@ def calculate_gcd(latitude: pd.Series, longitude: pd.Series, altitude: pd.Series
 
     return DistanceFeatures(
         actual_flight_distance=np.float64(
-            icao_methodology.calculate_gcd_correction_factor(total_ground_distance) * total_ground_distance
+            icao_methodology.calculate_gcd_correction_factor(Distance(nautical=total_ground_distance))
+            * total_ground_distance
         ),
         altitude_change=np.float64(total_altitude_change),
         ground_distance=np.float64(total_ground_distance),
@@ -321,7 +322,7 @@ def extract_trajectory_features(
         return {}
 
     features = {
-        "aircraft_type": segment_trajectory["typecode"].mode()[0],
+        "aircraft_type": trajectory_df["typecode"].mode()[0],
         "flight_duration": (
             segment_trajectory["timestamp"].max() - segment_trajectory["timestamp"].min()
         ).total_seconds(),
