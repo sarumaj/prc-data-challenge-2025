@@ -38,12 +38,12 @@ class BucketObject(Object):
     @property
     def checksum(self) -> Tuple[str, str] | Tuple[None, None]:
         """Get the checksum algorithm and value for the object, if available"""
-        if self.etag is not None:
-            return "md5", self.etag.strip('"')
-
         sha256 = (self.metadata.get("sha256") or self.metadata.get("x-amz-meta-sha256")) if self.metadata else None
         if sha256 is not None:
-            return "sha256", sha256
+            return "sha256", sha256.strip('"')
+
+        if self.etag is not None:
+            return "md5", self.etag.strip('"')
 
         return None, None
 
@@ -216,10 +216,12 @@ class MinioClient(Minio):
                 continue
 
             try:
+                checksum = hashlib.sha256(file_path.read_bytes()).hexdigest()
                 self.fput_object(
                     bucket_name=self.args.bucket_name,
                     object_name=file_path.name,
                     file_path=str(file_path.resolve()),
+                    metadata={"sha256": checksum, "x-amz-meta-sha256": checksum},
                 )
                 uploaded += 1
 
