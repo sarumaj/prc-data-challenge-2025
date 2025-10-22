@@ -8,6 +8,7 @@ import hashlib
 import json
 import mmap
 import os
+import sys
 from functools import partial
 from io import StringIO
 from pathlib import Path
@@ -15,9 +16,13 @@ from typing import List, Tuple
 from urllib.parse import urlparse
 
 import dotenv
+import tabulate
 from minio import Minio
 from minio.datatypes import Object
 from tqdm import tqdm
+
+SUBMISSIONS_BUCKET = "prc-2025-zestful-volcano"
+DATASETS_BUCKET = "prc-2025-datasets"
 
 
 class BucketObject(Object):
@@ -102,6 +107,47 @@ class MinioClient(Minio):
                     h.update(chunk)
 
         return h.hexdigest() == checksum
+
+    def _format_bytes(self, size: float):
+        # 2**10 = 1024
+        power = 2**10
+        n = 0
+        power_labels = {0: "bytes", 1: "KB", 2: "MB", 3: "GB", 4: "TB"}
+        while size > power:
+            size /= power
+            n += 1
+        return size, power_labels[n]
+
+    def _lookup(self):
+        """Lookup object in MinIO bucket and stream to stdout"""
+        response = self.get_object(bucket_name=self.args.bucket_name, object_name=self.args.object_name)
+        KB = 1024
+        MB = KB * 1024
+
+        try:
+            output = sys.stdout.buffer
+            for data in response.stream(amt=MB):
+                output.write(data)
+            output.flush()
+        except AttributeError:
+            content = b""
+            for data in response.stream(amt=MB):
+                content += data
+            try:
+                decoded_content = content.decode("utf-8")
+            except UnicodeDecodeError:
+                decoded_content = content.decode("latin-1")
+            print(decoded_content, end="")
+
+    def _list(self):
+        """List objects in MinIO bucket"""
+        objects = list(self.list_objects(bucket_name=self.args.bucket_name, recursive=True))
+        tabulate_data = [
+            (obj.object_name, f"{size:,.2f} {unit}", obj.etag or "N/A")
+            for obj in objects
+            for size, unit in (self._format_bytes(float(obj.size) if obj.size else 0),)
+        ]
+        print(tabulate.tabulate(tabulate_data, headers=["Object Name", "Size", "ETag"], tablefmt="github"))
 
     def _download(self):
         """Download data from MinIO bucket"""
@@ -242,13 +288,14 @@ class MinioClient(Minio):
             add_help=True,
             description="MinIO client for downloading and uploading data",
             parents=[parent_parser],
+            exit_on_error=False,
         )
 
         subparsers = common_parser.add_subparsers(dest="command", required=True, help="Sub-command to run")
 
         def propagate(parser: argparse.ArgumentParser, args: argparse.Namespace):
             """Apply parsed arguments from subparser to the main args namespace"""
-            new_args, _ = parser.parse_known_args()
+            new_args, _ = parser.parse_known_args(argv)
             for key, value in vars(new_args).items():
                 if getattr(args, key, None) is None and value is not None:
                     setattr(args, key, value)
@@ -260,6 +307,7 @@ class MinioClient(Minio):
             conflict_handler="resolve",
             parents=[parent_parser],
             formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            exit_on_error=False,
         )
         downloader.add_argument(
             "--download-path",
@@ -267,10 +315,41 @@ class MinioClient(Minio):
             default=Path("data"),
             help="Path to download the data into",
         )
-        downloader.add_argument("--bucket-name", type=str, default="prc-2025-datasets", help="Name of the MinIO bucket")
+        downloader.add_argument("--bucket-name", type=str, default=DATASETS_BUCKET, help="Name of the MinIO bucket")
         downloader.set_defaults(
             func=self._download,
             propagate=partial(propagate, downloader),
+        )
+
+        lookup = subparsers.add_parser(
+            "lookup",
+            aliases=["lk", "stream", "cat"],
+            help="Lookup object in MinIO bucket and stream to stdout",
+            conflict_handler="resolve",
+            parents=[parent_parser],
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            exit_on_error=False,
+        )
+        lookup.add_argument("--bucket-name", type=str, required=True, help="Name of the MinIO bucket")
+        lookup.add_argument("--object-name", type=str, required=True, help="Name of the object to lookup")
+        lookup.set_defaults(
+            func=self._lookup,
+            propagate=partial(propagate, lookup),
+        )
+
+        list_ = subparsers.add_parser(
+            "list",
+            aliases=["ls", "dir"],
+            help="List objects in MinIO bucket",
+            conflict_handler="resolve",
+            parents=[parent_parser],
+            formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            exit_on_error=False,
+        )
+        list_.add_argument("--bucket-name", type=str, required=True, help="Name of the MinIO bucket")
+        list_.set_defaults(
+            func=self._list,
+            propagate=partial(propagate, list_),
         )
 
         uploader = subparsers.add_parser(
@@ -280,6 +359,7 @@ class MinioClient(Minio):
             conflict_handler="resolve",
             parents=[parent_parser],
             formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+            exit_on_error=False,
         )
         uploader.add_argument(
             "--upload-path",
@@ -293,16 +373,13 @@ class MinioClient(Minio):
             default="zestful-volcano_v*.parquet",
             help="Glob pattern to match files for upload",
         )
-        uploader.add_argument(
-            "--bucket-name", type=str, default="prc-2025-zestful-volcano", help="Name of the MinIO bucket"
-        )
+        uploader.add_argument("--bucket-name", type=str, default=SUBMISSIONS_BUCKET, help="Name of the MinIO bucket")
         uploader.set_defaults(
             func=self._upload,
             propagate=partial(propagate, uploader),
         )
 
         self.args = common_parser.parse_args(argv)
-
         # propagate global arguments from subparser to main args
         if "command" in vars(self.args):
             self.args.propagate(self.args)

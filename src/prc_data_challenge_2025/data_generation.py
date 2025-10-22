@@ -14,6 +14,7 @@ from openap.fuel import FuelFlow
 from openap.gen import FlightGenerator
 from openap.mass import from_range
 from openap.prop import available_aircraft
+from tqdm import tqdm
 
 from . import config
 
@@ -32,16 +33,14 @@ class DataBlob(NamedTuple):
 class DataMaker:
     """Class to generate synthetic flight data for testing purposes."""
 
-    def __init__(self, conf: config.ModelConfig, airport_data: pd.DataFrame):
+    def __init__(self, conf: config.ModelConfig):
         """Initialize DataMaker with random seed and airport data.
 
         Args:
             random_seed: Seed for random number generator.
-            airport_data: DataFrame containing airport information with columns:
-                          icao, latitude, longitude.
         """
         self.conf = conf
-        self.airport_data = airport_data
+        self.training_state = self.conf.training.random_state
         self.airport_info: Dict[str, airportsdata.Airport] = {
             k.strip("_").upper(): v for k, v in airportsdata.load().items()
         }
@@ -56,8 +55,12 @@ class DataMaker:
         Yields:
             DataBlob containing trajectory DataFrame, flight record Series, and fuel DataFrame.
         """
-        for flight_idx in range(self.conf.selection.aircraft_performance_records):
-            self.conf.training.random_state += flight_idx
+        for flight_idx in tqdm(
+            range(self.conf.selection.aircraft_performance_records),
+            desc="Generating synthetic flight data",
+            total=self.conf.selection.aircraft_performance_records,
+        ):
+            self.training_state += flight_idx
             with self._temp_seed():
                 ac_type = np.random.choice(self.available_aircraft, None)
                 source_airport, target_airport = self._select_airports()
@@ -69,16 +72,6 @@ class DataMaker:
                 record = self._convert_to_flight_record(trajectory_df)
                 fuel_df = self._generate_fuel_data(trajectory_df)
                 yield DataBlob(trajectory_df, record, fuel_df)
-
-    @contextlib.contextmanager
-    def _temp_seed(self):
-        """Context manager to temporarily set the random seed."""
-        state = np.random.get_state()
-        np.random.seed(self.conf.training.random_state)
-        try:
-            yield
-        finally:
-            np.random.set_state(state)
 
     def _convert_to_flight_record(self, trajectory_df: pd.DataFrame) -> pd.Series:
         """Convert a DataFrame to a flight record Series with attributes.
@@ -169,13 +162,13 @@ class DataMaker:
             DataFrame containing synthetic flight data.
         """
         with self._temp_seed():
-            gen = FlightGenerator(ac=aircraft_type, random_seed=self.conf.training.random_state, use_synonym=True)
+            gen = FlightGenerator(ac=aircraft_type, random_seed=self.training_state, use_synonym=True)
             gen.enable_noise()
             flight_df = gen.complete(dt=1, random=True)
 
             total_distance = geodesic(
-                (source_airport["latitude"], source_airport["longitude"]),
-                (target_airport["latitude"], target_airport["longitude"]),
+                (source_airport["lat"], source_airport["lon"]),
+                (target_airport["lat"], target_airport["lon"]),
             )
 
             flight_id = f"gen{np.random.randint(1000000, 9999999)}"
@@ -195,8 +188,8 @@ class DataMaker:
                 scaled_distances = np.linspace(0, total_distance.meters, len(flight_df))
 
             latitudes, longitudes = self._interpolate_trajectory(
-                Point(source_airport["latitude"], source_airport["longitude"]),
-                Point(target_airport["latitude"], target_airport["longitude"]),
+                Point(source_airport["lat"], source_airport["lon"]),
+                Point(target_airport["lat"], target_airport["lon"]),
                 scaled_distances,
                 total_distance.meters,
             )
@@ -223,19 +216,6 @@ class DataMaker:
             standard_df.attrs["target_airport"] = target_airport["icao"]
 
             return standard_df
-
-    def _select_airports(self) -> Tuple[pd.Series, pd.Series]:
-        """Select two different airports from the airport DataFrame.
-
-        Returns:
-            Tuple of (source_airport, target_airport).
-        """
-        source_airport = self.airport_data.sample(n=1, random_state=self.conf.training.random_state).iloc[0]
-        while True:
-            target_airport = self.airport_data.sample(n=1, random_state=self.conf.training.random_state + 1).iloc[0]
-            if target_airport["icao"] != source_airport["icao"]:
-                break
-        return source_airport, target_airport
 
     def _generate_fuel_data(self, trajectory_df: pd.DataFrame) -> pd.DataFrame:
         """Generate fuel consumption data for flight trajectory segments.
@@ -285,7 +265,13 @@ class DataMaker:
                 duration_seconds = abs((end_time - start_time).total_seconds())
 
                 # Calculate fuel flow rate (kg/s)
-                fuel_flow_rate = fuel_flow.enroute(mass=estimated_mass, tas=avg_speed, alt=avg_altitude, vs=int(avg_vs))
+                try:
+                    fuel_flow_rate = fuel_flow.enroute(
+                        mass=estimated_mass, tas=avg_speed, alt=avg_altitude, vs=int(avg_vs)
+                    )
+                except Exception:
+                    fuel_flow_rate = np.nan
+
                 if np.isnan(fuel_flow_rate) or fuel_flow_rate < 0:
                     continue
 
@@ -308,6 +294,31 @@ class DataMaker:
             df.attrs["take_off_mass"] = estimated_take_off_mass
             return df
 
+    def _select_airports(self) -> Tuple[pd.Series, pd.Series]:
+        """Select two different airports from the airport DataFrame.
+
+        Returns:
+            Tuple of (source_airport, target_airport).
+        """
+
+        airports = np.array(list(self.airport_info.keys()))
+        source_airport = pd.Series(self.airport_info[np.random.choice(airports, size=1, replace=False)[0]])
+        while True:
+            target_airport = pd.Series(self.airport_info[np.random.choice(airports, size=1, replace=False)[0]])
+            if target_airport["icao"] != source_airport["icao"]:
+                break
+        return source_airport, target_airport
+
+    @contextlib.contextmanager
+    def _temp_seed(self):
+        """Context manager to temporarily set the random seed."""
+        state = np.random.get_state()
+        np.random.seed(self.training_state)
+        try:
+            yield
+        finally:
+            np.random.set_state(state)
+
 
 if __name__ == "__main__":
     airport_data = pd.DataFrame(
@@ -320,7 +331,7 @@ if __name__ == "__main__":
     )
 
     conf = config.ModelConfig(selection=config.SelectionConfig(aircraft_performance_records=2))
-    data_maker = DataMaker(conf, airport_data=airport_data)
+    data_maker = DataMaker(conf)
     for data_blob in data_maker.generate_data():
         trajectory_df, flight_record, fuel_df = data_blob
         print("Trajectory DataFrame:")

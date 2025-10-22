@@ -4,6 +4,7 @@
 
 import json
 import traceback
+import warnings
 from functools import partial
 from pathlib import Path
 from typing import Any, Dict, Generator, List, NamedTuple, TypeAlias
@@ -31,6 +32,13 @@ except ImportError:
     TENSORFLOW_AVAILABLE = False
 
 from . import config, preprocessing
+
+warnings.filterwarnings(
+    "ignore",
+    category=UserWarning,
+    module="joblib",
+    message=r"A worker stopped while some jobs were given to the executor\..*",
+)
 
 
 class OptunaSearchSpace:

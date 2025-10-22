@@ -1,6 +1,7 @@
 """Feature extraction utilities for flight data analysis."""
 
 # pyright: basic
+import warnings
 from typing import Any, Callable, Dict, List, NamedTuple
 
 import numpy as np
@@ -10,6 +11,8 @@ from openap import prop
 from tqdm import tqdm
 
 from . import config, icao_methodology
+
+warnings.filterwarnings("ignore", category=RuntimeWarning, module="pandas", message="All-NaN slice encountered.*")
 
 
 class DistanceFeatures(NamedTuple):
