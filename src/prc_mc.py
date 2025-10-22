@@ -4,13 +4,14 @@ Provides command-line interface for downloading and uploading data to/from a Min
 
 # pyright: basic
 import argparse
+import base64
 import hashlib
 import json
 import mmap
 import os
 import sys
 from functools import partial
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from typing import List, Tuple
 from urllib.parse import urlparse
@@ -124,30 +125,42 @@ class MinioClient(Minio):
         KB = 1024
         MB = KB * 1024
 
+        if getattr(sys.stdout, "buffer", None) is not None:
+            for data in response.stream(amt=MB):
+                sys.stdout.buffer.write(data)
+                sys.stdout.buffer.flush()
+            return
+
+        buffer = BytesIO()
+        for data in response.stream(amt=MB):
+            buffer.write(data)
+
+        content = buffer.getvalue()
         try:
-            output = sys.stdout.buffer
-            for data in response.stream(amt=MB):
-                output.write(data)
-            output.flush()
-        except AttributeError:
-            content = b""
-            for data in response.stream(amt=MB):
-                content += data
-            try:
-                decoded_content = content.decode("utf-8")
-            except UnicodeDecodeError:
-                decoded_content = content.decode("latin-1")
-            print(decoded_content, end="")
+            decoded_content = content.decode("utf-8")
+        except UnicodeDecodeError:
+            decoded_content = "data:{ct};base64,{encoded}".format(
+                ct=response.getheader("Content-Type", "application/octet-stream"),
+                encoded=base64.b64encode(content).decode("utf-8"),
+            )
+
+        print(decoded_content, end="")
 
     def _list(self):
         """List objects in MinIO bucket"""
         objects = list(self.list_objects(bucket_name=self.args.bucket_name, recursive=True))
         tabulate_data = [
-            (obj.object_name, f"{size:,.2f} {unit}", obj.etag or "N/A")
+            (obj.object_name, f"{size:,.2f} {unit}", obj.etag or "N/A", obj.last_modified, obj.content_type or "N/A")
             for obj in objects
             for size, unit in (self._format_bytes(float(obj.size) if obj.size else 0),)
         ]
-        print(tabulate.tabulate(tabulate_data, headers=["Object Name", "Size", "ETag"], tablefmt="github"))
+        print(
+            tabulate.tabulate(
+                tabulate_data,
+                headers=["Object Name", "Size", "ETag", "Last Modified On", "Content Type"],
+                tablefmt="github",
+            )
+        )
 
     def _download(self):
         """Download data from MinIO bucket"""
